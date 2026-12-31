@@ -16,7 +16,8 @@ pub struct Ticket<M: Memory> {
 impl<M: Memory> Ticket<M> {
     /// How many hold the lock or wait for it. Old as soon as it is known.
     pub fn count(&self) -> usize {
-        let served = self.served.load(Relaxed);
+        // Acquire: all numbers served so far were drawn before. Otherwise there could be fewer than none.
+        let served = self.served.load(Acquire);
         self.next.load(Relaxed).wrapping_sub(served)
     }
 }
