@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tables over the measurements of several boots.
 
-    tools/join.py build/measure/measure-*.log
+    tools/join.py build/measure/measure-[0-9][0-9].log
 
 tools/measure.py makes the logs and calls this.
 
@@ -35,7 +35,7 @@ def cell(numbers):
     return middle if low == high else f"{middle} ({low} to {high})"
 
 
-def read(log, rows, clocks, orders, server):
+def read(log, rows, clocks, orders, server, commits):
     """Adds what is in the log. Returns what is wrong with it."""
     with open(log, errors="replace") as file:
         lines = file.read().splitlines()
@@ -54,6 +54,8 @@ def read(log, rows, clocks, orders, server):
         elif line.startswith("SERVER "):
             for key, value in fields(line).items():
                 server.setdefault(key, []).append(float(value))
+        elif line.startswith("COMMIT "):
+            commits.append(line.split()[1])
         elif line.startswith("LEFT_OUT "):
             server.setdefault("left_out", []).append(int(line.split()[1]))
         elif line.startswith("MEASURE_END "):
@@ -77,10 +79,12 @@ def print_table(titles, lines):
 def main(logs):
     if not logs:
         sys.exit(__doc__)
-    rows, clocks, orders, server, wrong = {}, [], [], {}, []
+    rows, clocks, orders, server, commits, wrong = {}, [], [], {}, [], []
     for log in logs:
-        wrong += read(log, rows, clocks, orders, server)
-    print(f"{len(logs)} boots\n")
+        wrong += read(log, rows, clocks, orders, server, commits)
+    print(f"{len(logs)} boots of {', '.join(dict.fromkeys(commits)) or 'a commit that is not known'}\n")
+    if len(set(commits)) > 1:
+        wrong.append("not all boots are of the same commit")
     if server:
         print(f"Left out because of stolen time: {sum(server.pop('left_out', []))} boots. "
               + ", ".join(f"{key} {cell(values)}" for key, values in server.items()) + "\n")

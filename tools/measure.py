@@ -7,8 +7,9 @@
 
 Runs on the host, with KVM. Writes build/measure/<run>-<boot>.log and joins them with tools/join.py.
 Before and after each boot it reads how much time the machine underneath this computer has taken away (steal)
-and how much else was running (load), and writes both into the log. A boot with more than MOST_STEAL percent
-is not used: it is kept as <run>-<boot>-left-out-<n>.log and made again, at most REPEATS times.
+and how much else was running (load), and writes both into the log, with the commit that was built. A boot with
+more than MOST_STEAL percent is not used: it is kept as <run>-<boot>-left-out-<n>.log and made again, at most
+REPEATS times.
 PAUSE seconds between boots, 30 if not set. BOOT_LOCK can name a file that is locked during each boot, if
 other things start virtual machines too.
 """
@@ -34,6 +35,14 @@ def times():
     return sum(fields), fields[7]
 
 
+def commit():
+    """What is built, with -dirty if it is not exactly that."""
+    git = ["git", "-C", ROOT]
+    name = subprocess.run([*git, "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True)
+    changed = subprocess.run([*git, "status", "--porcelain"], capture_output=True, text=True, check=True)
+    return name.stdout.strip() + ("-dirty" if changed.stdout.strip() else "")
+
+
 def boot(run, cpus, environment):
     """Returns the log, whether the kernel was content, and how much time was stolen, in percent."""
     lock = os.environ.get("BOOT_LOCK")
@@ -54,6 +63,7 @@ def main(run, boots, cpus, real_cpus):
     if real_cpus:
         environment["BOOT_REAL_CPUS"] = str(real_cpus)
     subprocess.run([ROOT / "tools/boot.sh", "kvm", str(cpus), run], env=dict(environment, BUILD="only"), check=True)
+    built = commit()
     LOGS.mkdir(parents=True, exist_ok=True)
     name = f"{run}-{real_cpus}" if real_cpus else run
     for old in LOGS.glob(f"{name}-[0-9]*.log"):
@@ -68,7 +78,7 @@ def main(run, boots, cpus, real_cpus):
             text, good, steal = boot(run, cpus, environment)
             used = steal <= MOST_STEAL
             log = LOGS / (f"{name}-{number:02}.log" if used else f"{name}-{number:02}-left-out-{repeat + 1}.log")
-            log.write_text(f"{text}LEFT_OUT {repeat if used else repeat + 1}\n")
+            log.write_text(f"{text}COMMIT {built}\nLEFT_OUT {repeat if used else repeat + 1}\n")
             print(f"boot {number}: {time.monotonic() - begin:.0f} s, steal {steal:.2f} %"
                   f"{'' if used else ', not used'}{'' if good else ', NOT GOOD'}", flush=True)
             if used:
