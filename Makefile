@@ -1,17 +1,21 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-.PHONY: check test boot instructions clean
+.PHONY: check check-library check-kernel test boot instructions clean
 
 # Each ends in a report of the kernel that is made for it.
 REPORTS = page-fault overflow reports too-long
 RUNS = wake instructions $(REPORTS)
 
-# Everything except the boot.
-check:
+# Everything except the boot. The two parts do not depend on each other: make -j2 check.
+check: check-library check-kernel
+
+check-library:
 	./dev sh -c 'cargo fmt --check && \
 	    cargo clippy --all-targets -- -D warnings && \
 	    cargo build --lib --target x86_64-unknown-none && \
-	    cargo test && \
-	    cd kernel && cargo fmt --check && \
+	    cargo test'
+
+check-kernel:
+	./dev sh -c 'cd kernel && cargo fmt --check && \
 	    for run in "" $(RUNS); do \
 	        cargo clippy --target-dir /work/build/kernel/target --features "$$run" -- -D warnings && \
 	        cargo build --release --target-dir /work/build/kernel/target --features "$$run" || exit 1; \
