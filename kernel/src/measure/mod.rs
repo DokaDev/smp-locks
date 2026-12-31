@@ -91,7 +91,11 @@ pub fn all(map: &MemoryMap, shared: bool) -> bool {
         mixed = mixed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ mixed >> 29;
         rows.locks.swap(last, (mixed >> 32) as usize % (last + 1));
     }
-    print!("MEASURE cpus={} shared={shared} order=", wake::there());
+    print!(
+        "MEASURE cpus={} shared={shared} rounds={} order=",
+        wake::there(),
+        rows.long_work
+    );
     rows.locks.iter().for_each(|lock| print!("{lock},"));
     println!();
 
@@ -130,7 +134,7 @@ impl fmt::Display for Ns {
 
 /// Rounds of `work` that take 1 us, so that they are the same number in all rows of a boot.
 fn long_work() -> u64 {
-    const ROUNDS: u64 = 10_000;
+    const ROUNDS: u64 = 1_000;
 
     let steps = (0..100).map(|_| {
         let begin = cpu::now_in_order();
@@ -140,11 +144,27 @@ fn long_work() -> u64 {
     ROUNDS * apic::from_us(1) / steps.min().unwrap_or(1)
 }
 
-/// So many rounds that touch no memory.
+/// So many rounds that touch no memory. Each has to wait for the product of the one before, so that the time
+/// is that of the multiplications. A loop that only counts took twice as long in the code of some locks as in
+/// that of others, depending on where in a line it lay.
 fn work(rounds: u64) {
     if rounds > 0 {
-        // SAFETY: counts down to 0 in a register.
-        unsafe { asm!("2:", "dec {0}", "jnz 2b", inout(reg) rounds => _, options(nomem, nostack)) };
+        // SAFETY: only registers.
+        unsafe {
+            asm!(
+                ".balign 64",
+                "2:",
+                "imul {product}, {product}",
+                "imul {product}, {product}",
+                "imul {product}, {product}",
+                "imul {product}, {product}",
+                "dec {rounds}",
+                "jnz 2b",
+                product = inout(reg) 3_u64 => _,
+                rounds = inout(reg) rounds => _,
+                options(nomem, nostack)
+            );
+        }
     }
 }
 
