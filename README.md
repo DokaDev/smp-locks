@@ -94,13 +94,12 @@ Conclusion for a kernel that may run in a virtual machine:
 
 ## Open
 
-- What it is like without a virtual machine. How close two CPUs lie together in the real one was not known, and probably changed.
+- What it is like without a virtual machine: the times, how long to wait while the other CPUs start, and whether a message can overtake the writes before it. How close two CPUs lie together in the real one was not known, and probably changed.
 - A lock that keeps the order and lets go of those who are not running. Queues that can be left were not built.
 - Sleeping instead of waiting, and when to change from one to the other.
 - Why the clock of one CPU was about 6 µs behind that of another one at the end of one boot of 20.
 - By the standard, worked out by hand and not run, two CPUs that each read the sum of the counter and then add can both see the addition of the other. x86 does not do it. How to write it so that the standard forbids it too, at the same price, was not looked for.
 - More than 8 CPUs were only started, not measured.
-- Nothing ran on a real CPU without a virtual machine. How long to wait while the other CPUs start, and whether a message can overtake the writes before it, does not show here.
 - Growing pauses with interrupts on while waiting, and a part for each CPU with fewer real CPUs, were not measured.
 
 ## To repeat
