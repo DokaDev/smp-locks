@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-.PHONY: check check-library check-kernel test boot instructions clean
+.PHONY: check check-library check-kernel test boot mistakes instructions clean
 
 # Each ends in a report of the kernel that is made for it.
 REPORTS = page-fault overflow reports too-long
@@ -29,6 +29,13 @@ test:
 boot:
 	for cpus in 1 2 3 4 8; do tools/boot.sh kvm $$cpus || exit 1; done
 	for run in $(REPORTS); do tools/boot.sh kvm 8 $$run || exit 1; done
+
+# Single mistakes put into copies of the library, and who notices. In parts: make -j3 mistakes.
+MISTAKES = $(addprefix mistakes-,1 2 3)
+.PHONY: $(MISTAKES)
+mistakes: $(MISTAKES)
+$(MISTAKES): mistakes-%:
+	DEV_CPUS=2 ./dev tests/mistakes.py $*/3
 
 # What the compiler makes of each operation of the library.
 instructions:
