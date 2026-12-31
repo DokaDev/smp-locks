@@ -86,6 +86,7 @@ Around them:
 - Every run with KVM and without it, with 1, 2, 3, 4 and 8 CPUs.
 - Mistakes are put in on purpose, one at a time, to see whether the explorer, the kernel or none of them notices.
 - Every run has a limit in time. A CPU that waits longer than it may says for what and for whom.
+- What the other tries rely on has tries too: each CPU has tables and stacks of its own, an interrupt gives back all registers, ticks and limits in time end when they should, a caught exception leaves nothing behind, and a report comes out whole although another CPU stops all the others meanwhile.
 
 A locked access that lies across two lines of the cache, or goes to memory that is not write-back, stops the bus of the whole computer, other machines on it included. It is not tried with KVM, and neither is a broken structure from which a locked access takes its address, nor the page allocator without a lock, which writes to wherever a broken link leads.
 

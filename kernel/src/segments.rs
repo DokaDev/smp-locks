@@ -5,7 +5,7 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
-use crate::cpu::MOST;
+use crate::cpu::{self, MOST};
 use crate::stacks::{Kind, Stack};
 
 pub const CODE: u16 = 0x08;
@@ -103,4 +103,33 @@ pub fn start(cpu: usize) {
             task = in(reg) u32::from(TASK),
         );
     }
+}
+
+/// Whether this CPU uses its own segment table, with its own stacks in the task state segment.
+pub fn are_own() -> bool {
+    let number = cpu::this().number();
+    let own = &OWN[number];
+    let mut table = Table {
+        limit: 0,
+        address: 0,
+    };
+    // SAFETY: writes the 10 bytes of `table`.
+    unsafe { asm!("sgdt [{}]", in(reg) &raw mut table, options(nostack, preserves_flags)) };
+    let address = table.address;
+    let stacks_are_own = [
+        (NMI_STACK, Kind::Nmi),
+        (DOUBLE_FAULT_STACK, Kind::DoubleFault),
+    ]
+    .iter()
+    .all(|(place, kind)| {
+        let word = 0x24 / 4 + usize::from(place - 1) * 2;
+        let [low, high] =
+            [word, word + 1].map(|word| u64::from(own.task_state[word].load(Relaxed)));
+        let stack = Stack {
+            cpu: number,
+            kind: *kind,
+        };
+        stack.top() == high << 32 | low
+    });
+    address == own.segments.as_ptr() as u64 && stacks_are_own
 }

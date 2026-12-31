@@ -2,6 +2,7 @@
 //! What docs/plan.md wants to see tried in the machine.
 
 mod cut_off;
+mod interrupts;
 mod locks;
 mod noticed;
 pub mod order;
@@ -91,6 +92,7 @@ pub fn all(map: &MemoryMap) -> bool {
         ended: cpu::now(),
     };
     take_part(&mut tries);
+    interrupts::all(&mut tries);
     timer_too_late(&mut tries);
     interrupt_before_halt(&mut tries);
     without::all(&mut tries);

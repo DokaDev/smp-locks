@@ -148,6 +148,9 @@ impl Cpu {
 /// Offset of `reports`, for the entries of the exceptions.
 pub const REPORTS: usize = core::mem::offset_of!(Cpu, reports);
 
+/// Offset of `timer_came`, for a try that needs all registers for something else.
+pub const TIMER_CAME: usize = core::mem::offset_of!(Cpu, timer_came);
+
 /// Gives this CPU its number and its data. Before that nothing may ask which CPU it is.
 pub fn start(number: usize) {
     const GS_BASE: u32 = 0xc000_0101;
@@ -204,6 +207,27 @@ pub fn interrupts_off() {
 pub fn interrupts_on() {
     // SAFETY: called only when all handlers are in place.
     unsafe { asm!("sti", options(nostack, preserves_flags)) };
+}
+
+pub fn are_interrupts_on() -> bool {
+    let flags: u64;
+    // SAFETY: only reads the flags, by way of the stack.
+    unsafe { asm!("pushfq", "pop {}", out(reg) flags, options(preserves_flags)) };
+    flags & 1 << 9 != 0
+}
+
+/// Changes all registers that a function need not keep.
+pub fn use_registers() {
+    // SAFETY: says which registers it changes.
+    unsafe {
+        asm!(
+            "xor eax, eax", "xor ecx, ecx", "xor edx, edx", "xor esi, esi", "xor edi, edi",
+            "xor r8d, r8d", "xor r9d, r9d", "xor r10d, r10d", "xor r11d, r11d",
+            out("rax") _, out("rcx") _, out("rdx") _, out("rsi") _, out("rdi") _,
+            out("r8") _, out("r9") _, out("r10") _, out("r11") _,
+            options(nomem, nostack),
+        );
+    }
 }
 
 /// Halts until `ready`. Interrupts are off when it looks, and go on together with the halt: one that
