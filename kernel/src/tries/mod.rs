@@ -4,10 +4,10 @@
 mod cut_off;
 mod locks;
 mod noticed;
-mod order;
+pub mod order;
 mod pages;
 mod standstill;
-mod stock;
+pub mod stock;
 mod structures;
 mod without;
 
@@ -35,7 +35,7 @@ macro_rules! for_every_lock {
     }};
 }
 
-use for_every_lock;
+pub(crate) use for_every_lock;
 
 /// Two lines of the cache, because the CPU may fetch the neighbour of a line with it.
 #[repr(align(128))]
@@ -64,7 +64,7 @@ impl Tries {
 }
 
 /// The CPUs with the numbers from 0 on.
-fn first(count: usize) -> &'static [usize] {
+pub fn first(count: usize) -> &'static [usize] {
     const ALL: [usize; MOST] = {
         let mut all = [0; MOST];
         let mut number = 0;
@@ -106,6 +106,8 @@ pub fn all(map: &MemoryMap) -> bool {
     } else {
         println!("PAGES lock=none not_with_kvm");
     }
+    order::clocks();
+    order::print_largest_difference();
     println!("TRIES {} as_expected={}", tries.made, tries.as_expected);
     tries.made == tries.as_expected
 }

@@ -233,11 +233,16 @@ pub fn now() -> u64 {
     unsafe { _rdtsc() }
 }
 
-/// The time after everything that comes before this in the program. `now` alone may be read earlier.
-pub fn now_after() -> u64 {
+/// The time between what comes before this in the program and what comes behind it. The instruction alone
+/// is not ordered with the reads around it: it can take the time before an earlier read has its value,
+/// and a later one can begin first.
+pub fn now_in_order() -> u64 {
     // SAFETY: every x86_64 CPU has the instruction, and it only waits.
-    unsafe { asm!("lfence", options(nostack, preserves_flags)) };
-    now()
+    let fence = || unsafe { asm!("lfence", options(nostack, preserves_flags)) };
+    fence();
+    let now = now();
+    fence();
+    now
 }
 
 /// Whether QEMU runs without KVM, so that the CPU is a program.

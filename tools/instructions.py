@@ -31,6 +31,9 @@ EXPECTED = {
     "pause": ["pause"],
     "plain_read": ["mov"],
     "plain_write": ["mov"],
+    # A read and a write in the library. One instruction is not cut in two by an interrupt.
+    "counter_add": ["add"],
+    "counter_at_once": ["lock add"],
 }
 
 

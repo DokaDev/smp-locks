@@ -469,7 +469,9 @@ fn beginnings(tries: &mut Tries) {
 
 /// How far the clock of each CPU can be from that of the first one: it answers with its time to a call,
 /// so its time lies between that of the call and that of the answer.
-fn clocks() {
+///
+/// Not a try: with KVM the difference is not the same all the time.
+pub fn clocks() {
     const CALLS: u64 = 10_000;
 
     for other in 1..wake::there() {
@@ -481,7 +483,7 @@ fn clocks() {
                     while call.0.load(Acquire) != number {
                         core::hint::spin_loop();
                     }
-                    answer.0.store(cpu::now_after(), Release);
+                    answer.0.store(cpu::now_in_order(), Release);
                 }
                 return;
             }
@@ -489,7 +491,7 @@ fn clocks() {
             let (mut most, mut most_behind) = (i64::MAX, i64::MAX);
             let mut last = 0;
             for number in 1..=CALLS {
-                let called = cpu::now();
+                let called = cpu::now_in_order();
                 call.0.store(number, Release);
                 let theirs = loop {
                     let theirs = answer.0.load(Acquire);
@@ -498,7 +500,7 @@ fn clocks() {
                     }
                     core::hint::spin_loop();
                 };
-                let answered = cpu::now_after();
+                let answered = cpu::now_in_order();
                 last = theirs;
                 most = most.min(theirs.wrapping_sub(called) as i64);
                 most_behind = most_behind.min(answered.wrapping_sub(theirs) as i64);
@@ -507,7 +509,17 @@ fn clocks() {
             behind.store(most_behind as u64, Relaxed);
         });
         let [ahead, behind] = [ahead, behind].map(|steps| steps.into_inner() as i64);
-        // One of them is below 0 if the clocks differ by more than a message takes.
-        println!("CLOCK cpu={other} ahead_at_most={ahead} behind_at_most={behind}");
+        // One of them is below 0 if the clocks differ by more than a message takes. In the middle of
+        // the two is the most likely difference.
+        let middle = (ahead - behind) / 2;
+        LARGEST.fetch_max(middle.unsigned_abs(), Relaxed);
+        println!("CLOCK cpu={other} ahead_at_most={ahead} behind_at_most={behind} middle={middle}");
     }
+}
+
+/// The largest difference that `clocks` has seen since the start.
+static LARGEST: AtomicU64 = AtomicU64::new(0);
+
+pub fn print_largest_difference() {
+    println!("CLOCKS largest_difference={}", LARGEST.load(Relaxed));
 }

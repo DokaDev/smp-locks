@@ -4,6 +4,7 @@
 
 use core::sync::atomic::Ordering::{self, AcqRel, Acquire, Relaxed, Release, SeqCst};
 
+use two_at_once::counter::Counter;
 use two_at_once::memory::{Memory, Plain, Real, Word};
 
 type RealWord = <Real as Memory>::Word;
@@ -44,6 +45,9 @@ fn exchange(
 }
 
 operations! {
+    // The first is a read and a write: does the compiler make one instruction of them?
+    op_counter_add(counter: &Counter<Real, 1>, value: usize) { counter.add(0, value) }
+    op_counter_at_once(counter: &Counter<Real, 1>, value: usize) { counter.add_at_once(0, value) }
     op_load_relaxed(word: &RealWord) -> usize { Word::load(word, Relaxed) }
     op_load_acquire(word: &RealWord) -> usize { Word::load(word, Acquire) }
     op_load_seqcst(word: &RealWord) -> usize { Word::load(word, SeqCst) }
