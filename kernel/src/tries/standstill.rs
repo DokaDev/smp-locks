@@ -194,7 +194,8 @@ fn interrupts_off<L: Lock<Real>>(
              lost={lost} longest_off_us={}",
             apic::to_us(longest_off.into_inner())
         );
-        tries.ends(ticks > 0 && lost == 0);
+        // More than one for each CPU: the timer has to be set again each time.
+        tries.ends(ticks > count && lost == 0);
     }
 }
 

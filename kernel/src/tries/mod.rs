@@ -91,6 +91,8 @@ pub fn all(map: &MemoryMap) -> bool {
         ended: cpu::now(),
     };
     take_part(&mut tries);
+    timer_too_late(&mut tries);
+    interrupt_before_halt(&mut tries);
     without::all(&mut tries);
     order::all(&mut tries);
     locks::all(&mut tries);
@@ -137,4 +139,56 @@ fn take_part(tries: &mut Tries) {
     }
     print!("TAKE_PART runs={runs} wrong={wrong}");
     tries.ends(wrong == 0);
+}
+
+/// Each CPU sets its timer to a time that is over. The interrupt has to come all the same.
+fn timer_too_late(tries: &mut Tries) {
+    const GIVE_UP_US: u64 = 100_000;
+
+    let count = wake::there();
+    let missing = AtomicU64::new(0);
+    run::on(first(count), "timer", LIMIT_US, &|_| {
+        let came = &cpu::this().timer_came;
+        came.store(0, Relaxed);
+        let begin = cpu::now();
+        apic::set_timer(begin);
+        while came.load(Relaxed) == 0 {
+            if cpu::now() - begin > apic::from_us(GIVE_UP_US) {
+                missing.fetch_add(1, Relaxed);
+                break;
+            }
+            core::hint::spin_loop();
+        }
+    });
+    let missing = missing.into_inner();
+    print!("TIMER set_to=before_now cpus={count} missing={missing}");
+    tries.ends(missing == 0);
+}
+
+/// The interrupt that ends a halt comes when the CPU has looked for it already, but does not halt yet. If
+/// it is missed there is no other one, and the limit in time ends the machine.
+fn interrupt_before_halt(tries: &mut Tries) {
+    const ROUNDS: usize = 10;
+    const COMES_US: u64 = 50;
+    const LOOKS_US: u64 = 100;
+
+    let count = wake::there();
+    run::on(first(count), "halt", 1_000_000, &|_| {
+        let came = &cpu::this().timer_came;
+        for _ in 0..ROUNDS {
+            came.store(0, Relaxed);
+            apic::set_timer(cpu::now() + apic::from_us(COMES_US));
+            cpu::sleep_until(|| {
+                let has_come = came.load(Relaxed) != 0;
+                let begin = cpu::now();
+                while cpu::now() - begin < apic::from_us(LOOKS_US) {
+                    core::hint::spin_loop();
+                }
+                has_come
+            });
+            cpu::interrupts_on();
+        }
+    });
+    print!("HALT interrupt=before_it cpus={count} rounds={ROUNDS}");
+    tries.ends(true);
 }
