@@ -5,9 +5,9 @@
 
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
+use two_at_once::Lock;
 use two_at_once::memory::Real;
 use two_at_once::order::Order;
-use two_at_once::{Lock, TryLock};
 
 use super::standstill::{AnyLock, FIRST_ALONE_US, lock_within};
 use super::{Apart, LIMIT_US, Tries, counts, first};

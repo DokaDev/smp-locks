@@ -12,7 +12,11 @@ use super::{Apart, LIMIT_US, Tries, counts, first, for_every_lock};
 use crate::run::{self, Meeting};
 use crate::{apic, cpu};
 
-type AnyLock = Exchange<Real>;
+pub(super) type AnyLock = Exchange<Real>;
+
+/// How long a CPU has its first lock before it asks for the second. The clocks by which they begin can
+/// be half a microsecond apart: with less than that one is done before the others begin.
+pub(super) const FIRST_ALONE_US: u64 = 3;
 
 pub fn all(tries: &mut Tries) {
     interrupts_on(tries);
@@ -22,7 +26,7 @@ pub fn all(tries: &mut Tries) {
 }
 
 /// Takes the lock, or gives up after so many microseconds.
-fn lock_within(lock: &AnyLock, us: u64) -> bool {
+pub(super) fn lock_within(lock: &AnyLock, us: u64) -> bool {
     let begin = cpu::now();
     let limit = apic::from_us(us);
     loop {
@@ -150,9 +154,6 @@ fn interrupts_off<L: Lock<Real>>(tries: &mut Tries, name: &str) {
 /// Each CPU takes the lock with its own number, then the next one. The last one's next is the first.
 fn circles(tries: &mut Tries) {
     const ROUNDS: usize = 200;
-    /// How long a CPU has its first lock before it asks for the second. The clocks by which they begin
-    /// can be half a microsecond apart: with less than that one is done before the others begin.
-    const FIRST_ALONE_US: u64 = 3;
 
     // In one order nobody has to give up. The time there is for a CPU that the machine underneath has
     // taken away for a while.

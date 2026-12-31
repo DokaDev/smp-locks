@@ -3,9 +3,12 @@
 
 mod cut_off;
 mod locks;
+mod noticed;
 mod order;
 mod pages;
 mod standstill;
+mod stock;
+mod structures;
 mod without;
 
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -93,7 +96,10 @@ pub fn all(map: &MemoryMap) -> bool {
     locks::all(&mut tries);
     cut_off::all(&mut tries);
     standstill::all(&mut tries);
+    noticed::all(&mut tries);
+    structures::all(&mut tries);
     pages::with_lock(&mut tries, map);
+    stock::all(&mut tries, map);
     // A broken list leads to any address, and with KVM the memory belongs to a real computer.
     if cpu::is_emulated() {
         pages::without_lock(&mut tries, map);
