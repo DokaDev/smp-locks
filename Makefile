@@ -16,6 +16,7 @@ check:
 	        cargo clippy --target-dir /work/build/kernel/target --features "$$run" -- -D warnings && \
 	        cargo build --release --target-dir /work/build/kernel/target --features "$$run" || exit 1; \
 	    done'
+	tools/instructions.py
 
 test:
 	./dev cargo test
