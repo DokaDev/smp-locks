@@ -2,7 +2,7 @@
 
 Research notes: several CPUs use the same memory at the same time. What breaks without an agreement, which locks there are, and what goes without one, x86_64.
 
-2026-12-31: started. Nothing is tried yet.
+2026-12-31: the locks and the structures are tried, in [all orders](docs/all-orders.md) and in the kernel. No times are taken yet.
 
 ## Questions
 
