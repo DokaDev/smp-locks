@@ -92,7 +92,9 @@ pub fn end_counted(write: impl FnOnce(&mut Text) -> fmt::Result) -> ! {
         .iter()
         .filter(|cpu| cpu.number() != number);
     if wake::there() > 1 {
-        apic::stop_all_others();
+        others
+            .clone()
+            .for_each(|cpu| apic::stop_one(cpu.id.load(Relaxed)));
         let begin = cpu::now();
         // Without KVM a CPU that is not running takes a while.
         let limit = apic::from_us(500_000);

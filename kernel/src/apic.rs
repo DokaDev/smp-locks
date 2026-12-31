@@ -189,8 +189,10 @@ pub fn start_all_others(page: u64) {
     send(ALL_OTHERS | START | page);
 }
 
-pub fn stop_all_others() {
-    send(ALL_OTHERS | NMI);
+/// Not to all others at once: a CPU that is too many has no table of exceptions, and an NMI would start the
+/// machine again.
+pub fn stop_one(id: u32) {
+    send(u64::from(id) << 32 | NMI);
 }
 
 /// The CPU with this number stops to halt.

@@ -11,7 +11,7 @@
 #     reports         all CPUs have a page fault at the same moment, and every report that has begun comes out whole
 #     too-long        the last CPU does not come back, and the report says which one that is
 # Runs on the host. Exit status 0 only if the kernel reported success and has found as many CPUs as the
-# machine has. Leaves build/kernel/boot.log.
+# machine has. It has room for 8, others are counted and stopped. Leaves build/kernel/boot.log.
 # BUILD=no        starts what was built before
 # BUILD=only      builds and starts nothing
 # BOOT_LIMIT      limit in time, in seconds
@@ -48,7 +48,7 @@ fi
 # up, and then all of them stop at once.
 status=0
 # shellcheck disable=SC2016
-(cd "$loader" && DEV_CPUS=$((cpus + 1)) ./dev sh -c 'cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd
+(cd "$loader" && DEV_CPUS=$((cpus < 8 ? cpus + 1 : 9)) ./dev sh -c 'cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd
     exec ${5:+taskset -c "0-$(($5 - 1))"} timeout -k 5 "$4" qemu-system-x86_64 -machine q35 -accel "$1" -cpu "$2" -m 256 \
         -smp "$3" -nodefaults -vga std -display none -no-reboot \
         -drive if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
@@ -64,7 +64,7 @@ if [ "$status" -ne 33 ]; then
     echo "boot.sh: QEMU ended with status $status, 33 is success" >&2
     exit 1
 fi
-if ! grep -q "^CPUS $cpus " "$log"; then
+if ! grep -q "^CPUS .* arrived=$cpus " "$log"; then
     echo "boot.sh: the machine has $cpus CPUs, the kernel has not found so many" >&2
     exit 1
 fi

@@ -308,7 +308,8 @@ fn wait_us(microseconds: u64) {
 pub fn print(woken: &Woken) -> bool {
     let first = CPUS[0].state();
     println!("STATE {first:x?}");
-    let mut good = woken.arrived + 1 == there() && woken.numbered + 1 == there();
+    // Those that are too many are counted and stopped.
+    let mut good = woken.arrived == woken.numbered && there() == (woken.arrived + 1).min(MOST);
     for cpu in &CPUS[..there()] {
         let same = cpu.state() == first;
         // It cannot come too early, and how late it comes is a matter of the machine underneath.
