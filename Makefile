@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-.PHONY: check check-library check-kernel test boot mistakes instructions clean
+.PHONY: check check-library check-kernel test boot mistakes kernel-mistakes instructions clean
 
 # Each ends in a report of the kernel that is made for it.
-REPORTS = page-fault overflow reports too-long
+REPORTS = page-fault overflow reports too-long slow-report
 RUNS = wake instructions measure measure-shared $(REPORTS)
 
 # Everything except the boot. The two parts do not depend on each other: make -j2 check.
@@ -37,6 +37,10 @@ MISTAKES = $(addprefix mistakes-,1 2 3)
 mistakes: $(MISTAKES)
 $(MISTAKES): mistakes-%:
 	DEV_CPUS=2 ./dev tests/mistakes.py $*/3
+
+# The same with the kernel, without KVM. One boot at a time, about 50 minutes.
+kernel-mistakes:
+	tests/kernel_mistakes.py
 
 # What the compiler makes of each operation of the library.
 instructions:
