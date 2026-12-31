@@ -78,7 +78,7 @@ Conclusion: for 8 CPUs these papers do not settle ticket against queue, it depen
 
 Bonwick and Adams 2001, for the allocator of Solaris:
 
-- Each CPU has two small stacks of free objects ("magazines") and exchanges a whole one with a common store. **Two, because with one a CPU that takes and gives at the boundary would go to the store each time.** With two of M objects it goes there at most every M times (§ 3.1).
+- Each CPU has two small stacks of free objects ("magazines") and exchanges a whole one with a common store. **Two, because with one a CPU that takes two and gives two in turn at the boundary goes to the store in half of its requests, however large the stack is.** With two of M objects it goes there at most every M times (§ 3.1).
 - M starts small and grows if the lock of the store is wanted too often (§ 3.4).
 - Each CPU's part has a lock and does not switch off interrupts. Reasons: somebody else has to get at it at times, and on their CPUs a lock that nobody wants was cheaper (§ 3.5).
 - Each part has lines of its own in the cache. Without that it did not scale (§ 3.6).
