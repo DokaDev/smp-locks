@@ -1,0 +1,66 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Build the kernel, start it in QEMU with the loader of first-light, print the serial output:
+#   tools/boot.sh [kvm|tcg] [CPUs] [run]
+# A run is a feature of kernel/Cargo.toml. Without one the kernel makes all tries of docs/plan.md.
+#     wake            only wakes the CPUs, and each says what it is
+#     page-fault      the last CPU ends in the report of a page fault
+#     overflow        the stack of the last CPU runs over its end: a double fault, and the report names the stack
+#     reports         all CPUs have a page fault at the same moment, and every report comes out whole
+#     too-long        the last CPU does not come back, and the report says which one that is
+# Runs on the host. Exit status 0 only if the kernel reported success and has found as many CPUs as the
+# machine has. Leaves build/kernel/boot.log.
+# BUILD=no        starts what was built before
+# BUILD=only      builds and starts nothing
+# BOOT_LIMIT      limit in time, in seconds
+# BOOT_REAL_CPUS  how many CPUs of the computer the machine may use at the same time, as many as it has if not set
+set -eu
+accel=${1:-kvm} cpus=${2:-2} run=${3:-}
+case $accel in
+    kvm) cpu=host limit=60 ;;
+    tcg) cpu=max limit=240 ;;
+    *) echo "usage: tools/boot.sh [kvm|tcg] [CPUs] [run]" >&2; exit 2 ;;
+esac
+limit=${BOOT_LIMIT:-$limit}
+root=$(cd "$(dirname "$0")/.." && pwd)
+loader=$root/first-light
+if [ ! -e "$loader/dev" ]; then
+    echo "boot.sh: first-light/ is empty, fetch it with: git submodule update --init" >&2
+    exit 2
+fi
+log=$root/build/kernel/boot.log
+
+if [ "${BUILD:-yes}" != no ]; then
+    # shellcheck disable=SC2016
+    "$root/dev" sh -c 'cd kernel &&
+        cargo build --release --features "$1" --target-dir /work/build/kernel/target' sh "$run"
+    mkdir -p "$loader/build"
+    cp "$root/build/kernel/target/x86_64-unknown-none/release/kernel" "$loader/build/kernel.elf"
+    (cd "$loader" && ./dev sh -c 'zig build loader &&
+        tools/mkimage.sh build/kernel.img zig-out/bin/BOOTX64.efi build/kernel.elf')
+fi
+[ "${BUILD:-yes}" != only ] || exit 0
+
+# The same virtual machine as in tests/machine.py of first-light, with more CPUs.
+status=0
+# shellcheck disable=SC2016
+(cd "$loader" && DEV_CPUS=${BOOT_REAL_CPUS:-$cpus} ./dev sh -c 'cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd
+    exec timeout -k 5 "$4" qemu-system-x86_64 -machine q35 -accel "$1" -cpu "$2" -m 256 \
+        -smp "$3" -nodefaults -vga std -display none -no-reboot \
+        -drive if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+        -drive if=pflash,format=raw,unit=1,file=/tmp/vars.fd \
+        -drive format=raw,snapshot=on,file=build/kernel.img \
+        -serial stdio -device isa-debug-exit,iobase=0xf4,iosize=0x04' \
+    sh "$accel" "$cpu" "$cpus" "$limit") </dev/null >"$log" || status=$?
+
+# The firmware moves the cursor and clears the screen.
+sed -i 's/\x1b\[[0-9;?=]*[A-Za-z]//g; s/\r//g' "$log"
+cat "$log"
+if [ "$status" -ne 33 ]; then
+    echo "boot.sh: QEMU ended with status $status, 33 is success" >&2
+    exit 1
+fi
+if ! grep -q "^CPUS $cpus " "$log"; then
+    echo "boot.sh: the machine has $cpus CPUs, the kernel has not found so many" >&2
+    exit 1
+fi
