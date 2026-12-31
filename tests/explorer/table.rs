@@ -84,6 +84,16 @@ pub const ROWS: &[Row] = &[
         false,
         Yes,
     ),
+    row("SB+rfi", "x=1 x y | y=1 y x", &[1, 0, 1, 0], true, Yes),
+    // The rules forbid what x86 does. An error in their text: issue 3941 of the library working group.
+    row(
+        "SB+rfi reads in it",
+        "x=1 x.s y.s | y=1 y.s x.s",
+        &[1, 0, 1, 0],
+        true,
+        No,
+    ),
+    row("n6", "x=1 x y | y=2 x=2", &[1, 0, 1], true, Yes),
     // Message passing.
     row("MP", "x=1 y=1 | y x", &[1, 0], false, Yes),
     row(
@@ -149,6 +159,7 @@ pub const ROWS: &[Row] = &[
         false,
         No,
     ),
+    row("LB one of each", "x.a y=1 | y x=1.r", &[1, 1], false, No),
     // Two writes, or a write and a read.
     row("S", "x=2 y=1 | y x=1", &[1, 2], false, Yes),
     row(

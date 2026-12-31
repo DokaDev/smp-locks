@@ -13,13 +13,17 @@ mod interrupts;
 mod jobs;
 mod locks;
 mod model;
+mod narrow;
+mod orders;
 mod queues;
 mod search;
 mod single;
 mod small;
 mod stacks;
+mod structures;
 mod table;
 mod views;
+mod without;
 
 use std::env;
 use std::process::ExitCode;

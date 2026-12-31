@@ -71,14 +71,13 @@ fn bits(mut bits: u64) -> impl Iterator<Item = u8> {
 
 impl Single {
     /// The number of the next event of this flow.
-    pub fn next(&self, flow: usize) -> u8 {
+    pub fn next(&self, flow: usize) -> Result<u8, Refused> {
         let of_flow = |event: &&Event| usize::from(event.number) / EVENTS == flow;
         let count = self.0.iter().filter(of_flow).count();
-        assert!(
-            count < EVENTS,
-            "too many sequentially consistent operations"
-        );
-        (flow * EVENTS + count) as u8
+        if count == EVENTS {
+            return Err(Refused::TooMany);
+        }
+        Ok((flow * EVENTS + count) as u8)
     }
 
     fn insert(&mut self, number: u8, kind: Kind) {

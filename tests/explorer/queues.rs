@@ -117,7 +117,7 @@ impl Queues {
 
     fn locked(op: &Op) -> bool {
         match op.what {
-            What::Swap(_) | What::CompareExchange(..) | What::Add(_) => true,
+            What::Swap(_) | What::CompareExchange(..) | What::Add(..) => true,
             What::Store(_) | What::Fence => op.order == SeqCst,
             _ => false,
         }
@@ -188,7 +188,7 @@ impl Model for Queues {
                 0
             }
             What::Swap(value) => self.replace(flow, word, |_| value),
-            What::Add(value) => self.replace(flow, word, |old| old.wrapping_add(value)),
+            What::Add(more, kept) => self.replace(flow, word, |old| old.wrapping_add(more) & kept),
             What::CompareExchange(old, new) => {
                 if self.visible(flow, word).value == old {
                     self.replace(flow, word, |_| new)

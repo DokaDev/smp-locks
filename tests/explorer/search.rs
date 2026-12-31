@@ -9,13 +9,13 @@ use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::atomic::Ordering::{self, AcqRel, Acquire, Relaxed, Release, SeqCst};
 
-use crate::flows::{Case, Flows, Op, Stop, What};
+use crate::flows::{Case, Flows, Op, Stop, What, name_of};
 use crate::hash::{BuildAsItIs, Hasher};
 use crate::model::{FLOWS, Model, Refused, Start};
 
 /// One of the orders in the source, and what the memory gets instead.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Weaker {
+pub struct Other {
     pub site: Site,
     pub order: Ordering,
 }
@@ -39,7 +39,7 @@ pub struct Settings {
     pub breadth: bool,
     /// Gives up after so many states.
     pub limit: usize,
-    pub weaker: Option<Weaker>,
+    pub other: Option<Other>,
 }
 
 impl Default for Settings {
@@ -49,7 +49,7 @@ impl Default for Settings {
             eager: true,
             breadth: false,
             limit: 30_000_000,
-            weaker: None,
+            other: None,
         }
     }
 }
@@ -377,13 +377,13 @@ impl<'a, M: Model> Search<'a, M> {
                 if !self.sites.iter().any(|(known, _)| *known == site) {
                     self.sites.push((site, written));
                 }
-                if let Some(weaker) = self.settings.weaker
-                    && weaker.site == site
+                if let Some(other) = self.settings.other
+                    && other.site == site
                 {
                     if failure {
-                        op.failure = weaker.order;
+                        op.failure = other.order;
                     } else {
-                        op.order = weaker.order;
+                        op.order = other.order;
                     }
                     // Nobody else has this one yet.
                     let stop = state.stops[flow].as_mut().and_then(Rc::get_mut);
@@ -452,7 +452,7 @@ impl<'a, M: Model> Search<'a, M> {
         if let Some(cpu) = who.checked_sub(FLOWS) {
             let (word, value) = state.memory.write_out(cpu);
             if self.log.is_some() {
-                self.note(format!("CPU {cpu}: {value} reaches word {word}"));
+                self.note(format!("CPU {cpu}: {} reaches word {word}", name_of(value)));
             }
         } else {
             self.run(state, who, usize::from(next.way))?;
@@ -467,6 +467,14 @@ impl<'a, M: Model> Search<'a, M> {
         let answer = match state.memory.run(flow, op, way) {
             Ok(answer) => answer,
             Err(Refused::Impossible) => return Err(Broken::Impossible),
+            Err(Refused::TooMany) => {
+                let text = format!(
+                    "no end, or too long for the search: {} is at {} again and again",
+                    self.name(flow),
+                    place(op.site)
+                );
+                return Err(Broken::Wrong(text));
+            }
             Err(Refused::Race) => {
                 let text = format!(
                     "{} uses plain word {} at {}, and nothing orders that and another access",
@@ -511,32 +519,38 @@ impl<'a, M: Model> Search<'a, M> {
         let (word, order) = (op.word, op.order);
         let old = if way > 0 { ", an old value" } else { "" };
         let behind = if way > 0 { ", behind an old value" } else { "" };
+        let found = name_of(answer);
+        let exchanged = |new: usize| {
+            let new = name_of(new);
+            format!("word {word}: {found} -> {new}{behind} ({order:?})")
+        };
         let _ = match op.what {
-            What::Load => write!(line, "reads {answer} from word {word}{old} ({order:?})"),
-            What::Store(value) => write!(line, "writes {value} to word {word}{behind} ({order:?})"),
-            What::Swap(value) => {
-                write!(
-                    line,
-                    "exchanges word {word}: {answer} -> {value} ({order:?})"
-                )
+            What::Load => write!(line, "reads {found} from word {word}{old} ({order:?})"),
+            What::Store(value) => {
+                let value = name_of(value);
+                write!(line, "writes {value} to word {word}{behind} ({order:?})")
             }
-            What::Add(value) => {
-                let new = answer.wrapping_add(value);
-                write!(line, "adds to word {word}: {answer} -> {new} ({order:?})")
+            What::Swap(value) => write!(line, "exchanges {}", exchanged(value)),
+            What::Add(value, kept) => {
+                let new = answer.wrapping_add(value) & kept;
+                write!(line, "adds to {}", exchanged(new))
             }
-            What::CompareExchange(old, new) if old == answer => {
-                write!(line, "exchanges word {word}: {old} -> {new} ({order:?})")
+            What::CompareExchange(expected, new) if expected == answer => {
+                write!(line, "exchanges {}", exchanged(new))
             }
             What::CompareExchange(expected, _) => write!(
                 line,
-                "finds {answer} in word {word}, not {expected}{old} ({:?})",
+                "finds {found} in word {word}, not {}{old} ({:?})",
+                name_of(expected),
                 op.failure
             ),
             What::Fence => write!(line, "fence ({order:?})"),
-            What::Read => write!(line, "reads {answer} from plain word {word}"),
-            What::Write(value) => write!(line, "writes {value} to plain word {word}"),
+            What::Read => write!(line, "reads {found} from plain word {word}"),
+            What::Write(value) => {
+                write!(line, "writes {} to plain word {word}", name_of(value))
+            }
             What::Pause => write!(line, "has waited"),
-            What::Say(value) => write!(line, "says {value}"),
+            What::Say(value) => write!(line, "says {}", name_of(value)),
             What::Interrupts(on) => {
                 write!(line, "interrupts {}", if on { "on" } else { "off" })
             }

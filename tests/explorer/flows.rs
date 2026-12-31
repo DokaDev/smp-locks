@@ -2,8 +2,9 @@
 //! The CPUs of a case, and what they do on their way: each one runs ordinary code on a stack of its
 //! own and comes here before each operation on the memory.
 //!
-//! A flow is a CPU, or an interrupt on one. Outside of all flows, in the end of a case for example,
-//! the words are ordinary memory.
+//! A flow is a CPU, or an interrupt on one. Outside of all flows, in the end of a case for example or
+//! while it is made, the words are ordinary memory. What they hold when the case is made is what they
+//! hold before the first step.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -44,7 +45,8 @@ pub enum What {
     Swap(usize),
     /// Old and new value.
     CompareExchange(usize, usize),
-    Add(usize),
+    /// Only the bits of the second one are kept.
+    Add(usize, usize),
     Fence,
     Read,
     Write(usize),
@@ -87,7 +89,7 @@ impl Op {
             What::Store(value) => (1, value, 0),
             What::Swap(value) => (2, value, 0),
             What::CompareExchange(old, new) => (3, old, new),
-            What::Add(value) => (4, value, 0),
+            What::Add(value, kept) => (4, value, kept),
             What::Fence => (5, 0, 0),
             What::Read => (6, 0, 0),
             What::Write(value) => (7, value, 0),
@@ -126,6 +128,8 @@ struct Host {
     numbers: RefCell<Vec<u8>>,
     words: RefCell<Vec<Home>>,
     plains: RefCell<Vec<Home>>,
+    /// The code of the case runs, not that of the search.
+    in_case: Cell<bool>,
     panic: RefCell<String>,
 }
 
@@ -144,6 +148,7 @@ thread_local! {
             numbers: RefCell::new(Vec::new()),
             words: RefCell::new(Vec::new()),
             plains: RefCell::new(Vec::new()),
+            in_case: Cell::new(false),
             panic: RefCell::new(String::new()),
         }
     };
@@ -170,6 +175,21 @@ impl Host {
     }
 }
 
+/// How a value is written for a reader: many are addresses of words.
+pub fn name_of(value: usize) -> String {
+    HOST.with(|host| {
+        let of = |homes: &RefCell<Vec<Home>>| {
+            let homes = homes.borrow();
+            homes.iter().position(|home| home.address as usize == value)
+        };
+        match (of(&host.words), of(&host.plains)) {
+            (Some(word), _) => format!("[word {word}]"),
+            (None, Some(plain)) => format!("[plain word {plain}]"),
+            _ => value.to_string(),
+        }
+    })
+}
+
 /// Stops this flow until the search lets it go on with this operation.
 fn ask(host: &Host, op: Op) -> usize {
     host.asked.set(op);
@@ -190,6 +210,7 @@ fn ask_if_inside(op: Op) {
 /// `None` outside of all flows.
 fn ask_about(address: &AtomicUsize, plain: bool, op: Op) -> Option<usize> {
     HOST.with(|host| {
+        host.case.get()?;
         let word = host.number(address, plain);
         host.flow.get()?;
         Some(ask(host, Op { word, ..op }))
@@ -251,9 +272,14 @@ impl<'a> Flows<'a> {
         HOOK.call_once(|| {
             let default = panic::take_hook();
             panic::set_hook(Box::new(move |info| {
-                HOST.with(|host| match host.case.get() {
-                    Some(_) => *host.panic.borrow_mut() = info.to_string(),
-                    None => default(info),
+                HOST.with(|host| match host.in_case.get() {
+                    true => {
+                        let text = info.payload_as_str().unwrap_or("panic");
+                        let at = info.location().map_or(String::new(), Location::to_string);
+                        let text = text.replace('\n', ",");
+                        *host.panic.borrow_mut() = format!("{text}, at {at}");
+                    }
+                    false => default(info),
                 });
             }));
         });
@@ -296,8 +322,10 @@ impl<'a> Flows<'a> {
         HOST.with(|host| {
             host.answer.set(answer);
             host.flow.set(Some(flow));
+            host.in_case.set(true);
             // SAFETY: the stack is as it was when the flow left this stack pointer.
             unsafe { switch(host.host_stack.as_ptr(), from.stack_pointer) };
+            host.in_case.set(false);
             host.flow.set(None);
             let image = stack.image(host.flow_stack.get());
             let op = host.asked.get();
@@ -336,7 +364,9 @@ impl<'a> Flows<'a> {
                 }
             };
             put(values);
+            host.in_case.set(true);
             let result = panic::catch_unwind(AssertUnwindSafe(|| self.case.end(said)));
+            host.in_case.set(false);
             let [words, plains] = self.first_values();
             put([&words, &plains]);
             result.map_err(|_| self.panic())
@@ -381,6 +411,22 @@ impl Memory for Explored {
     #[track_caller]
     fn pause() {
         ask_if_inside(Op::new(What::Pause));
+    }
+}
+
+impl Shared {
+    /// Keeps only some bits of the sum.
+    #[track_caller]
+    pub fn add_within(&self, value: usize, kept: usize, order: Ordering) -> usize {
+        let op = Op {
+            order,
+            ..Op::new(What::Add(value, kept))
+        };
+        ask_about(&self.0, false, op).unwrap_or_else(|| {
+            let old = self.0.load(order);
+            self.0.store(old.wrapping_add(value) & kept, Relaxed);
+            old
+        })
     }
 }
 
@@ -438,11 +484,7 @@ impl Word for Shared {
 
     #[track_caller]
     fn fetch_add(&self, value: usize, order: Ordering) -> usize {
-        let op = Op {
-            order,
-            ..Op::new(What::Add(value))
-        };
-        ask_about(&self.0, false, op).unwrap_or_else(|| self.0.fetch_add(value, order))
+        self.add_within(value, usize::MAX, order)
     }
 }
 

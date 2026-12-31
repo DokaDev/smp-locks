@@ -7,6 +7,12 @@
 //! For the sequentially consistent operations see `single.rs`.
 //!
 //! Left out: reads that get their value from a write that comes later. No order of steps shows them.
+//!
+//! An interrupt counts as a part of the program of its CPU, at the point where it has come: it sees
+//! what that has written, and the other way round afterwards. The rules of the language promise that to
+//! nobody. Only for plain words nothing is taken for granted: there the interrupt is somebody else, and
+//! something has to order them, interrupts that were off for example. So that the compiler moves an
+//! access past the point where the interrupt comes is not shown either.
 
 use std::sync::atomic::Ordering::{self, SeqCst};
 
@@ -165,7 +171,7 @@ impl Views {
             return Ok(());
         };
         let fences = self.now[flow].fences;
-        let event = (order == SeqCst).then(|| single.next(flow));
+        let event = (order == SeqCst).then(|| single.next(flow)).transpose()?;
         single.access(event, word, [from as u8, to as u8], fences, strongly)?;
         if let Some(event) = event {
             self.now[flow].strongly |= 1 << event;
@@ -211,7 +217,9 @@ impl Views {
             self.learn(flow, word, position, order);
         }
         let new = position + 1;
-        assert!(self.count(word) < 100, "too many writes to one word");
+        if self.count(word) == 100 {
+            return Err(Refused::TooMany);
+        }
         let at = 2 * new as u8;
         for view in self.all_views() {
             if view.at[word] >= at {
@@ -260,7 +268,7 @@ impl Views {
         }
         let mut event = 0;
         if let (SeqCst, Some(single)) = (order, &mut self.single) {
-            let number = single.next(flow);
+            let number = single.next(flow)?;
             single.fence(number, &self.now[flow].at, strongly)?;
             event = 1 << number;
         }
@@ -284,6 +292,20 @@ impl Views {
             acquired.known[plain] = u8::MAX;
         }
         Ok(())
+    }
+
+    fn without_plain(&self, flow: usize) -> View {
+        View {
+            known: [0; PLAINS],
+            ..self.now[flow]
+        }
+    }
+
+    fn join_at(&mut self, flow: usize, view: &View) {
+        self.now[flow].join(view);
+        if let Some(acquired) = self.acquired.get_mut(flow) {
+            acquired.join(view);
+        }
     }
 
     /// The first write from the view of the flow on with another value.
@@ -369,7 +391,7 @@ impl Model for Views {
             | What::Store(_)
             | What::Swap(_)
             | What::CompareExchange(..)
-            | What::Add(_) => self.count(op.word) - self.position(flow, op.word),
+            | What::Add(..) => self.count(op.word) - self.position(flow, op.word),
             What::Pause => {
                 let mut seen = self.rounds.of(flow).peekable();
                 let over = seen.peek().is_none()
@@ -395,12 +417,12 @@ impl Model for Views {
                 let position = position(self);
                 self.write(flow, word, position, value, order, false)?;
             }
-            What::Swap(_) | What::Add(_) | What::CompareExchange(..) => {
+            What::Swap(_) | What::Add(..) | What::CompareExchange(..) => {
                 let position = position(self);
                 let old = self.write_at(word, position).value;
                 let new = match op.what {
                     What::Swap(new) => new,
-                    What::Add(more) => old.wrapping_add(more),
+                    What::Add(more, kept) => old.wrapping_add(more) & kept,
                     What::CompareExchange(expected, new) if old == expected => new,
                     _ => return self.read(flow, word, position, op.failure),
                 };
@@ -423,14 +445,17 @@ impl Model for Views {
                 }
             }
             What::Interrupts(false) | What::Begin => {
-                if let Some(handed_on) = self.handed_on.get(self.cpus[flow]) {
-                    self.now[flow].join(handed_on);
-                    if let Some(acquired) = self.acquired.get_mut(flow) {
-                        acquired.join(handed_on);
-                    }
+                if let Some(handed_on) = self.handed_on.get(self.cpus[flow]).copied() {
+                    self.join_at(flow, &handed_on);
+                }
+                if op.what == What::Begin {
+                    self.join_at(flow, &self.without_plain(self.cpus[flow]));
                 }
             }
             What::End => {
+                if self.cpus[flow] != flow {
+                    self.join_at(self.cpus[flow], &self.without_plain(flow));
+                }
                 if let Some(handed_on) = self.handed_on.get_mut(self.cpus[flow]) {
                     handed_on.join(&self.now[flow]);
                 }

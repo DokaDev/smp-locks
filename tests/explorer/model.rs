@@ -35,6 +35,9 @@ pub enum Refused {
     Impossible,
     /// Two flows use the same plain word, one of them writes, and nothing orders them.
     Race,
+    /// More than the search keeps: writes to one word that somebody could still read, or sequentially
+    /// consistent operations of one flow, all of which are kept.
+    TooMany,
 }
 
 pub trait Model: Clone {

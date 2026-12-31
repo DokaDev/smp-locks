@@ -1,29 +1,39 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Cases for any lock.
 
-use two_at_once::memory::Plain;
+use std::marker::PhantomData;
+
+use two_at_once::memory::{Memory, Plain};
 use two_at_once::{Lock, TryLock};
 
 use crate::flows::{Alone, Case, Explored, say};
 
 /// Every CPU takes the lock `ROUNDS` times and adds 1 to a plain word each time.
-pub struct Count<L: Lock<Explored>, const CPUS: usize, const ROUNDS: usize> {
+pub struct Count<L: Lock<M>, const CPUS: usize, const ROUNDS: usize, M: Memory = Explored> {
     lock: L,
     places: [L::Place; CPUS],
     count: Alone,
+    memory: PhantomData<M>,
 }
 
-impl<L: Lock<Explored>, const CPUS: usize, const ROUNDS: usize> Count<L, CPUS, ROUNDS> {
+impl<L: Lock<M>, const CPUS: usize, const ROUNDS: usize, M: Memory> Count<L, CPUS, ROUNDS, M> {
     pub fn new() -> Self {
+        Self::with(L::NEW)
+    }
+
+    pub fn with(lock: L) -> Self {
         Self {
-            lock: L::NEW,
+            lock,
             places: [const { L::NEW_PLACE }; CPUS],
             count: Alone::ZERO,
+            memory: PhantomData,
         }
     }
 }
 
-impl<L: Lock<Explored>, const CPUS: usize, const ROUNDS: usize> Case for Count<L, CPUS, ROUNDS> {
+impl<L: Lock<M>, const CPUS: usize, const ROUNDS: usize, M: Memory> Case
+    for Count<L, CPUS, ROUNDS, M>
+{
     fn cpus(&self) -> usize {
         CPUS
     }
@@ -49,23 +59,27 @@ impl<L: Lock<Explored>, const CPUS: usize, const ROUNDS: usize> Case for Count<L
 
 /// The first CPU waits for the lock, the others only ask for it, `ROUNDS` times each. The result is who
 /// got it.
-pub struct Ask<L: TryLock<Explored>, const CPUS: usize, const ROUNDS: usize> {
+pub struct Ask<L: TryLock<M>, const CPUS: usize, const ROUNDS: usize, M: Memory = Explored> {
     lock: L,
     places: [L::Place; CPUS],
     count: Alone,
+    memory: PhantomData<M>,
 }
 
-impl<L: TryLock<Explored>, const CPUS: usize, const ROUNDS: usize> Ask<L, CPUS, ROUNDS> {
+impl<L: TryLock<M>, const CPUS: usize, const ROUNDS: usize, M: Memory> Ask<L, CPUS, ROUNDS, M> {
     pub fn new() -> Self {
         Self {
             lock: L::NEW,
             places: [const { L::NEW_PLACE }; CPUS],
             count: Alone::ZERO,
+            memory: PhantomData,
         }
     }
 }
 
-impl<L: TryLock<Explored>, const CPUS: usize, const ROUNDS: usize> Case for Ask<L, CPUS, ROUNDS> {
+impl<L: TryLock<M>, const CPUS: usize, const ROUNDS: usize, M: Memory> Case
+    for Ask<L, CPUS, ROUNDS, M>
+{
     fn cpus(&self) -> usize {
         CPUS
     }

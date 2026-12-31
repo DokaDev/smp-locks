@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Everything that can be run by its name.
 
-use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::{self, Write as _};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::{self, AcqRel, Acquire, Relaxed, Release, SeqCst};
@@ -10,20 +10,35 @@ use std::thread;
 use std::time::Instant;
 
 use crate::axioms;
-use crate::cases::{Extent, Named, Part, parts, wrong};
-use crate::flows::Case;
+use crate::cases::{Extent, Named, Part, narrow, parts};
+use crate::flows::{Case, What};
 use crate::model::Model;
 use crate::queues::Queues;
-use crate::search::{Move, Outcome, Search, Settings, Site, Weaker, place, weaker_than};
+use crate::search::{Move, Other, Outcome, Search, Settings, Site, place, weaker_than};
 use crate::small::{Do, Line, Small};
 use crate::table::{Language, ROWS};
 use crate::views::Views;
+
+/// What a job has to say.
+#[derive(Default)]
+pub struct Out {
+    text: String,
+    /// Also the steps to a failure that has to come.
+    steps: bool,
+}
+
+impl fmt::Write for Out {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.text.push_str(text);
+        Ok(())
+    }
+}
 
 pub struct Job {
     pub name: String,
     pub long: bool,
     /// Writes what has come out, and returns whether it is as expected.
-    run: Box<dyn Fn(&mut String) -> bool + Send + Sync>,
+    run: Box<dyn Fn(&mut Out) -> bool + Send + Sync>,
 }
 
 /// The two kinds of memory.
@@ -86,24 +101,22 @@ pub fn all() -> Vec<Job> {
             let name = format!("{}/{}", part.name, named.name);
             let long = named.extent == Extent::Long;
             let full = name.clone();
-            jobs.push(job(&name, long, move |out| right(out, &full, &named)));
+            jobs.push(job(&name, long, move |out| check(out, &full, &named)));
         }
     }
-    for (named, text) in wrong() {
-        let name = format!("wrong/{}", named.name);
+    for named in narrow() {
+        let name = format!("ticket-runs-over/{}", named.name);
         let full = name.clone();
-        jobs.push(job(&name, false, move |out| {
-            expect(out, &full, &named, text)
-        }));
+        jobs.push(job(&name, false, move |out| runs_over(out, &full, &named)));
     }
-    for part in parts() {
+    for part in parts().into_iter().filter(|part| !part.source.is_empty()) {
         let name = format!("weaker/{}", part.name);
         jobs.push(job(&name, false, move |out| weaker(out, &part)));
     }
     jobs
 }
 
-fn job(name: &str, long: bool, run: impl Fn(&mut String) -> bool + Send + Sync + 'static) -> Job {
+fn job(name: &str, long: bool, run: impl Fn(&mut Out) -> bool + Send + Sync + 'static) -> Job {
     Job {
         name: name.into(),
         long,
@@ -111,12 +124,15 @@ fn job(name: &str, long: bool, run: impl Fn(&mut String) -> bool + Send + Sync +
     }
 }
 
-/// Runs those whose name begins with one of these, or all that are not long.
+/// Runs those with one of these names, or whose name begins with one that no job has. Without names all
+/// that are not long.
 pub fn run(names: &[&str]) -> bool {
     let start = Instant::now();
     let mut jobs = all();
+    let known: BTreeSet<String> = jobs.iter().map(|job| job.name.clone()).collect();
     jobs.retain(|job| {
-        let named = |name: &&str| job.name.starts_with(*name);
+        let begins = |name: &str| !known.contains(name) && job.name.starts_with(name);
+        let named = |name: &&str| job.name == *name || begins(name);
         names.iter().any(named) || names.is_empty() && !job.long
     });
     if jobs.is_empty() {
@@ -132,14 +148,17 @@ pub fn run(names: &[&str]) -> bool {
         for _ in 0..2 {
             scope.spawn(|| {
                 while let Some(job) = jobs.get(next.fetch_add(1, Relaxed)) {
-                    let mut out = String::new();
+                    let mut out = Out {
+                        steps: !names.is_empty(),
+                        ..Out::default()
+                    };
                     if !(job.run)(&mut out) {
                         bad.lock().unwrap().push(job.name.clone());
                     }
                     let mut done = done.lock().unwrap();
                     let (printed, waiting) = &mut *done;
                     let index = jobs.iter().position(|other| other.name == job.name);
-                    waiting.insert(index.expect("a job of the list"), out);
+                    waiting.insert(index.expect("a job of the list"), out.text);
                     while let Some(out) = waiting.remove(printed) {
                         print!("{out}");
                         *printed += 1;
@@ -161,83 +180,146 @@ pub fn run(names: &[&str]) -> bool {
     bad.is_empty()
 }
 
-/// A failure with the steps that lead to it.
+/// A failure, with the steps that lead to it if it is `expected` only on demand.
 fn explain(
-    out: &mut String,
+    out: &mut Out,
     name: &str,
     memory: &str,
     case: &dyn Case,
     settings: Settings,
     outcome: &Outcome,
+    expected: bool,
 ) {
     let Some(failure) = &outcome.failure else {
         return;
     };
-    let _ = writeln!(out, "    {}", failure.what);
-    for line in steps(memory, case, settings, &failure.moves) {
-        let _ = writeln!(out, "      {line}");
-    }
     let moves: Vec<String> = failure.moves.iter().map(Move::to_string).collect();
-    let _ = writeln!(out, "    replay '{name}' {memory} {}", moves.join(","));
+    if expected && !out.steps {
+        let _ = writeln!(out, "    {} moves, then {}", moves.len(), failure.what);
+        return;
+    }
+    let lines = steps(memory, case, settings, &failure.moves);
+    let shown = 60;
+    for line in lines.iter().take(shown) {
+        let _ = writeln!(out, "    {line}");
+    }
+    if lines.len() > shown {
+        let _ = writeln!(out, "    and {} more", lines.len() - shown);
+    }
+    let _ = writeln!(out, "    replay '{name}' {memory} '{}'", moves.join(","));
 }
 
-/// Nothing may go wrong.
-fn right(out: &mut String, name: &str, named: &Named) -> bool {
+/// Nothing goes wrong, or what has to.
+fn check(out: &mut Out, name: &str, named: &Named) -> bool {
     let mut good = true;
-    for memory in [X86, LANGUAGE] {
+    for (memory, wrong) in [X86, LANGUAGE].into_iter().zip(named.wrong) {
         let case = (named.make)();
         let outcome = match named.extent {
             Extent::Chance(runs) => chance(memory, &*case, runs),
             _ => search(memory, &*case, Settings::default()),
         };
-        let fine = outcome.failure.is_none() && !outcome.given_up;
+        let fine = match (&outcome.failure, wrong) {
+            (None, None) => !outcome.given_up,
+            (Some(failure), Some(text)) => failure.what.contains(text),
+            _ => false,
+        };
         good &= fine;
         let extent = match named.extent {
             Extent::Chance(runs) => format!("{runs} orders by chance"),
             _ => format!("all orders, {} states", outcome.states),
         };
-        let _ = writeln!(
-            out,
-            "{name}, {memory}: {}, {extent}, {} steps, {} ends, {} results",
-            if fine { "right" } else { "WRONG" },
-            outcome.steps,
-            outcome.ends,
-            outcome.results.len(),
-        );
+        let _ = match (fine, wrong) {
+            (true, None) => writeln!(
+                out,
+                "{name}, {memory}: right, {extent}, {} steps, {} ends, {} results",
+                outcome.steps,
+                outcome.ends,
+                outcome.results.len(),
+            ),
+            (true, Some(_)) => writeln!(out, "{name}, {memory}: goes wrong as it has to"),
+            (false, _) => writeln!(out, "{name}, {memory}: NOT AS EXPECTED, {extent}"),
+        };
         if outcome.given_up {
             let _ = writeln!(out, "    given up, not all orders were looked at");
         }
-        explain(out, name, memory, &*case, Settings::default(), &outcome);
+        explain(
+            out,
+            name,
+            memory,
+            &*case,
+            Settings::default(),
+            &outcome,
+            fine,
+        );
     }
     good
 }
 
-/// This has to go wrong, with this text. Shows how.
-fn expect(out: &mut String, name: &str, named: &Named, text: &str) -> bool {
-    let mut good = true;
-    for memory in [X86, LANGUAGE] {
+/// The numbers of a ticket lock run over. Right on x86. By the rules of the language a CPU can see
+/// `served` as it was when its number was served the last time, unless drawing a number hands on what
+/// was seen before.
+fn runs_over(out: &mut Out, name: &str, named: &Named) -> bool {
+    let run = |out: &mut Out, memory, settings, how: &str, expected: bool| {
         let case = (named.make)();
-        let outcome = search(memory, &*case, Settings::default());
-        let found = outcome.failure.as_ref();
-        let fine = found.is_some_and(|failure| failure.what.contains(text));
-        good &= fine;
+        let outcome = search(memory, &*case, settings);
+        let right = outcome.failure.is_none() && !outcome.given_up;
         let _ = writeln!(
             out,
-            "{name}, {memory}: {}",
-            if fine {
-                "goes wrong as it has to"
+            "{name}, {memory}{how}: {}{}, {} states",
+            if right { "right" } else { "goes wrong" },
+            if right == expected {
+                ""
             } else {
-                "NOT AS EXPECTED"
-            }
+                " NOT AS EXPECTED"
+            },
+            outcome.states
         );
-        explain(out, name, memory, &*case, Settings::default(), &outcome);
-    }
-    good
+        if right != expected || how.is_empty() {
+            explain(
+                out,
+                name,
+                memory,
+                &*case,
+                settings,
+                &outcome,
+                right == expected,
+            );
+        }
+        (right == expected, outcome.sites)
+    };
+    let (on_x86, _) = run(out, X86, Settings::default(), "", true);
+    let (language, sites) = run(out, LANGUAGE, Settings::default(), "", false);
+    let draws = sites
+        .iter()
+        .find(|(_, op)| matches!(op.what, What::Add(..)));
+    let site = draws.expect("a number is drawn").0;
+    let settings = |order| Settings {
+        other: Some(Other { site, order }),
+        ..Settings::default()
+    };
+    let both = run(out, LANGUAGE, settings(AcqRel), ", drawn with AcqRel", true).0;
+    let one = run(
+        out,
+        LANGUAGE,
+        settings(Acquire),
+        ", drawn with Acquire",
+        false,
+    )
+    .0;
+    let two = run(
+        out,
+        LANGUAGE,
+        settings(Release),
+        ", drawn with Release",
+        false,
+    )
+    .0;
+    on_x86 && language && both && one && two
 }
 
 /// Each order in the source of this part is made weaker, one at a time. Something has to go wrong each
 /// time, otherwise the weaker one would do.
-fn weaker(out: &mut String, part: &Part) -> bool {
+fn weaker(out: &mut Out, part: &Part) -> bool {
     let cases = || {
         part.cases
             .iter()
@@ -248,7 +330,8 @@ fn weaker(out: &mut String, part: &Part) -> bool {
     for named in cases() {
         let case = (named.make)();
         for site in search(LANGUAGE, &*case, Settings::default()).sites {
-            if !sites.iter().any(|(known, _)| *known == site.0) {
+            let known = sites.iter().any(|(known, _)| *known == site.0);
+            if site.0.place.file() == part.source && !known {
                 sites.push(site);
             }
         }
@@ -258,16 +341,19 @@ fn weaker(out: &mut String, part: &Part) -> bool {
         let from = if site.failure { op.failure } else { op.order };
         for order in weaker_than(*site, op) {
             let settings = Settings {
-                weaker: Some(Weaker {
+                other: Some(Other {
                     site: *site,
                     order: *order,
                 }),
                 ..Settings::default()
             };
-            let found = cases().find_map(|named| {
-                let outcome = search(LANGUAGE, &*(named.make)(), settings);
-                outcome.failure.map(|failure| (named.name, failure))
-            });
+            let find = |memory| {
+                cases().find_map(|named| {
+                    let outcome = search(memory, &*(named.make)(), settings);
+                    outcome.failure.map(|failure| (named.name, failure))
+                })
+            };
+            let found = find(LANGUAGE);
             let at = place(site.place);
             let _ = write!(out, "weaker/{}, {at}, {from:?} -> {order:?}: ", part.name);
             let _ = match found {
@@ -277,29 +363,34 @@ fn weaker(out: &mut String, part: &Part) -> bool {
                     writeln!(out, "NOTHING GOES WRONG")
                 }
             };
+            // The other orders make no difference there.
+            if from == SeqCst {
+                let _ = match find(X86) {
+                    Some((name, failure)) => writeln!(out, "    x86: {name}: {}", failure.what),
+                    None => writeln!(out, "    x86: nothing goes wrong"),
+                };
+            }
         }
     }
     good
 }
 
 pub fn replay(name: &str, memory: &str, moves: &str, weaker: &[&str]) -> bool {
-    let (parts, wrong) = (parts(), wrong());
+    let (parts, narrow) = (parts(), narrow());
     let named = name.split_once('/').and_then(|(part, name)| {
+        let few = narrow.iter().filter(|_| part == "ticket-runs-over");
         let cases = parts
             .iter()
             .filter(|p| p.name == part)
             .flat_map(|p| &p.cases);
-        let wrong = wrong
-            .iter()
-            .filter(|_| part == "wrong")
-            .map(|(named, _)| named);
-        cases.chain(wrong).find(|named| named.name == name)
+        cases.chain(few).find(|named| named.name == name)
     });
     let Some(named) = named else {
         println!("no such case");
         return false;
     };
-    let moves: Result<Vec<Move>, _> = moves.split(',').map(str::parse).collect();
+    let moves = moves.split(',').filter(|text| !text.is_empty());
+    let moves: Result<Vec<Move>, _> = moves.map(str::parse).collect();
     let Ok(moves) = moves else {
         println!("the moves are numbers with commas between them, as a failure prints them");
         return false;
@@ -308,17 +399,17 @@ pub fn replay(name: &str, memory: &str, moves: &str, weaker: &[&str]) -> bool {
     let mut settings = Settings::default();
     if let [at, order] = weaker {
         let found = search(memory, &*case, settings).sites;
-        let found = found.iter().find_map(|(site, op)| {
-            let orders = weaker_than(*site, op).iter();
-            let order = orders.copied().find(|o| format!("{o:?}") == *order)?;
+        let found = found.iter().find_map(|(site, _)| {
+            let orders = [Relaxed, Acquire, Release, AcqRel, SeqCst];
+            let order = orders.into_iter().find(|o| format!("{o:?}") == *order)?;
             let site = *site;
-            (place(site.place) == *at).then_some(Weaker { site, order })
+            (place(site.place) == *at).then_some(Other { site, order })
         });
         if found.is_none() {
             println!("no such order at this place");
             return false;
         }
-        settings.weaker = found;
+        settings.other = found;
     }
     for line in steps(memory, &*case, settings, &moves) {
         println!("{line}");
@@ -327,7 +418,7 @@ pub fn replay(name: &str, memory: &str, moves: &str, weaker: &[&str]) -> bool {
 }
 
 /// The tries with names: the result in question, and all results against the axioms.
-fn small(out: &mut String) -> bool {
+fn small(out: &mut Out) -> bool {
     let mut good = true;
     let _ = writeln!(out, "small: name, result, x86 and the language (states)");
     for row in ROWS {
@@ -398,9 +489,9 @@ fn any_program(random: &mut u64) -> Small {
 }
 
 /// All results of programs by chance against the axioms.
-fn programs(out: &mut String, seed: u64, count: usize) -> bool {
+fn programs(out: &mut Out, seed: u64, count: usize) -> bool {
     let mut random = seed;
-    let (mut results, mut later) = (0, 0);
+    let (mut results, mut later, mut forbidden) = (0, 0, 0);
     for number in 0..count {
         let case = any_program(&mut random);
         let known = axioms::results(&case);
@@ -408,6 +499,15 @@ fn programs(out: &mut String, seed: u64, count: usize) -> bool {
         let language = search(LANGUAGE, &case, Settings::default());
         results += known.language.len();
         later += usize::from(!known.from_later.is_empty());
+        let allowed = |result: &&Vec<usize>| {
+            known.language.contains(*result) || known.from_later.contains(*result)
+        };
+        if !known.x86.iter().all(|result| allowed(&result)) {
+            forbidden += 1;
+            if out.steps {
+                let _ = writeln!(out, "  more on x86 than the rules allow: {:?}", case.cpus);
+            }
+        }
         if x86.results != known.x86 || language.results != known.language {
             let _ = writeln!(
                 out,
@@ -427,13 +527,14 @@ fn programs(out: &mut String, seed: u64, count: usize) -> bool {
     let _ = writeln!(
         out,
         "programs: {count} by chance, {results} results by the rules of the language, all as by the \
-         axioms, on x86 too; {later} have more results with reads from later writes"
+         axioms, on x86 too; {later} have more results with reads from later writes, {forbidden} \
+         give results on x86 that the rules forbid"
     );
     true
 }
 
 /// The same results and the same verdicts without the two ways to avoid work.
-fn nothing_left_out(out: &mut String) -> bool {
+fn nothing_left_out(out: &mut Out) -> bool {
     let plain = [
         (false, false, "all orders"),
         (true, false, "seen states cut"),
