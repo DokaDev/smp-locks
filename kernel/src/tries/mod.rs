@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! What docs/plan.md wants to see tried in the machine.
+
+mod locks;
+mod order;
+mod pages;
+mod standstill;
+mod without;
+
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+use which_page_next::memory_map::MemoryMap;
+
+use crate::cpu::{self, MOST};
+use crate::{apic, run, wake};
+
+/// For one try with any number of CPUs. It takes a second at most, without KVM too.
+const LIMIT_US: u64 = 20_000_000;
+
+/// Two lines of the cache, because the CPU may fetch the neighbour of a line with it.
+#[repr(align(128))]
+pub struct Apart<T>(pub T);
+
+pub struct Tries {
+    made: u64,
+    as_expected: u64,
+    /// When the last one ended.
+    ended: u64,
+}
+
+impl Tries {
+    /// Ends the line that says what came out.
+    fn ends(&mut self, as_expected: bool) {
+        self.made += 1;
+        self.as_expected += u64::from(as_expected);
+        let now = cpu::now();
+        println!(
+            " ms={} {}",
+            apic::to_us(now - self.ended) / 1000,
+            if as_expected { "ok" } else { "NOT_EXPECTED" }
+        );
+        self.ended = now;
+    }
+}
+
+/// The CPUs with the numbers from 0 on.
+fn first(count: usize) -> &'static [usize] {
+    const ALL: [usize; MOST] = {
+        let mut all = [0; MOST];
+        let mut number = 0;
+        while number < MOST {
+            all[number] = number;
+            number += 1;
+        }
+        all
+    };
+    &ALL[..count]
+}
+
+/// The numbers of CPUs that the tries are made with.
+fn counts() -> impl Iterator<Item = usize> {
+    [1, 2, 3, 4, 8]
+        .into_iter()
+        .filter(|count| *count <= wake::there())
+}
+
+pub fn all(map: &MemoryMap) -> bool {
+    let mut tries = Tries {
+        made: 0,
+        as_expected: 0,
+        ended: cpu::now(),
+    };
+    take_part(&mut tries);
+    without::all(&mut tries);
+    order::all(&mut tries);
+    locks::all(&mut tries);
+    standstill::all(&mut tries);
+    pages::with_lock(&mut tries, map);
+    pages::without_lock(&mut tries, map);
+    println!("TRIES {} as_expected={}", tries.made, tries.as_expected);
+    tries.made == tries.as_expected
+}
+
+/// Every number of CPUs, and each of them alone: whether those that are called take part, and nobody
+/// else.
+fn take_part(tries: &mut Tries) {
+    let all = first(wake::there());
+    let mut runs = 0;
+    let mut wrong = 0;
+    for cpus in (1..=all.len())
+        .map(|count| &all[..count])
+        .chain(all.chunks(1))
+    {
+        let took_part = AtomicU64::new(0);
+        run::on(cpus, "take_part", LIMIT_US, &|place| {
+            // Each CPU adds a byte of its own.
+            took_part.fetch_add((place as u64 + 1) << (8 * cpu::this().number()), Relaxed);
+        });
+        let expected = cpus
+            .iter()
+            .enumerate()
+            .map(|(place, cpu)| (place as u64 + 1) << (8 * cpu))
+            .sum();
+        runs += 1;
+        wrong += u64::from(took_part.load(Relaxed) != expected);
+    }
+    print!("TAKE_PART runs={runs} wrong={wrong}");
+    tries.ends(wrong == 0);
+}

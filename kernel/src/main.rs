@@ -7,13 +7,17 @@
 mod machine;
 mod apic;
 mod boot_info;
+mod catch;
 mod cpu;
 mod exceptions;
+#[cfg(feature = "instructions")]
+mod instructions;
 mod memory;
 mod report;
 mod run;
 mod segments;
 mod stacks;
+mod tries;
 mod wake;
 
 use core::arch::naked_asm;
@@ -57,7 +61,7 @@ extern "C" fn main(info: *const BootInfo) -> ! {
     let mut good = wake::print(&woken);
     on_purpose(info);
     if !cfg!(feature = "wake") {
-        good &= try_run();
+        good &= tries::all(&map);
     }
     good &= wake::nobody_came_late(&woken);
     println!(
@@ -70,37 +74,6 @@ extern "C" fn main(info: *const BootInfo) -> ! {
     } else {
         machine::FAILURE
     })
-}
-
-/// Every number of CPUs, and each of them alone: whether those that are called take part, and nobody
-/// else.
-fn try_run() -> bool {
-    use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
-
-    let all: [usize; cpu::MOST] = core::array::from_fn(|number| number);
-    let all = &all[..wake::there()];
-    let mut good = true;
-    let mut runs = 0;
-    for cpus in (1..=all.len())
-        .map(|count| &all[..count])
-        .chain(all.chunks(1))
-    {
-        let took_part = AtomicU64::new(0);
-        run::on(cpus, "take_part", 1_000_000, &|place| {
-            // Each CPU adds a byte of its own.
-            let number = cpu::this().number();
-            took_part.fetch_add((place as u64 + 1) << (8 * number), Relaxed);
-        });
-        let expected = cpus
-            .iter()
-            .enumerate()
-            .map(|(place, cpu)| (place as u64 + 1) << (8 * cpu))
-            .sum();
-        good &= took_part.load(Relaxed) == expected;
-        runs += 1;
-    }
-    println!("RUNS {runs} good={good}");
-    good
 }
 
 /// The runs that end in a report, if this is one.
