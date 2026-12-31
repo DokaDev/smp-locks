@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[package]
+name = "two-at-once"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+license = "GPL-2.0-or-later"
+publish = false
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+# The tests go through millions of orders of steps. Overflow checks stay on.
+[profile.dev]
+opt-level = 3
