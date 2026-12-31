@@ -10,11 +10,17 @@
 #![no_std]
 
 pub mod clh;
+pub mod counter;
 pub mod exchange;
+pub mod free_list;
+pub mod many_ring;
 pub mod mcs;
 pub mod memory;
+pub mod numbered;
 pub mod order;
 pub mod read_first;
+pub mod replaced;
+pub mod ring;
 pub mod ticket;
 
 use memory::Memory;
