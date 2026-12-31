@@ -21,6 +21,8 @@ struct Yielding;
 impl Memory for Yielding {
     type Word = <Real as Memory>::Word;
     type Plain = <Real as Memory>::Plain;
+    type OwnWord = <Real as Memory>::OwnWord;
+    type OwnPlain = <Real as Memory>::OwnPlain;
 
     fn fence(order: std::sync::atomic::Ordering) {
         Real::fence(order);

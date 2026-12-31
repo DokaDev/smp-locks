@@ -404,6 +404,8 @@ pub struct Alone(AtomicUsize);
 impl Memory for Explored {
     type Word = Shared;
     type Plain = Alone;
+    type OwnWord = Shared;
+    type OwnPlain = Alone;
 
     #[track_caller]
     fn fence(order: Ordering) {

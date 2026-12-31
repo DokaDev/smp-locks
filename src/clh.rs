@@ -17,17 +17,19 @@ const HELD: usize = 1;
 
 pub struct Clh<M: Memory> {
     /// Address of the word at which the next one waits. 0 stands for `first`.
-    last: M::Word,
+    last: M::OwnWord,
     first: M::Word,
 }
 
 /// Words go from hand to hand: that of one CPU can lie in the place of another one, or in a lock.
 pub struct Place<M: Memory> {
+    /// Alone in its line of the cache: after the first turn it belongs to another CPU, and somebody
+    /// waits at it, while this one goes on writing the two below.
     first: M::Word,
     /// Address of the word that belongs to this place now. 0 stands for `first`.
-    own: M::Plain,
+    own: M::OwnPlain,
     /// The one of the CPU before, from `lock` to `unlock`.
-    before: M::Plain,
+    before: M::OwnPlain,
 }
 
 fn address<M: Memory>(word: &M::Word) -> usize {
@@ -43,15 +45,15 @@ unsafe fn at<'a, M: Memory>(address: usize) -> &'a M::Word {
 
 impl<M: Memory> Lock<M> for Clh<M> {
     const NEW: Self = Self {
-        last: M::Word::ZERO,
+        last: M::OwnWord::ZERO,
         first: M::Word::ZERO,
     };
 
     type Place = Place<M>;
     const NEW_PLACE: Place<M> = Place {
         first: M::Word::ZERO,
-        own: M::Plain::ZERO,
-        before: M::Plain::ZERO,
+        own: M::OwnPlain::ZERO,
+        before: M::OwnPlain::ZERO,
     };
 
     #[inline]

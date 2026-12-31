@@ -12,7 +12,7 @@ use core::sync::atomic::{
 use two_at_once::counter::Counter;
 use two_at_once::free_list::FreeList;
 use two_at_once::many_ring::ManyRing;
-use two_at_once::memory::{Memory, Plain, Real};
+use two_at_once::memory::{Memory, Own, Plain, Real};
 use two_at_once::numbered::Numbered;
 use two_at_once::replaced::{Inside, Marks};
 use two_at_once::ring::Ring;
@@ -229,6 +229,8 @@ const LOOKS: usize = 1_000;
 impl Memory for CutOff {
     type Word = <Real as Memory>::Word;
     type Plain = PlainCutOff;
+    type OwnWord = <Real as Memory>::OwnWord;
+    type OwnPlain = Own<PlainCutOff>;
 
     fn fence(order: core::sync::atomic::Ordering) {
         Real::fence(order);

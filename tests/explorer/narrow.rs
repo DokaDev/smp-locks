@@ -19,6 +19,8 @@ impl<const BITS: u32> NarrowWord<BITS> {
 impl<const BITS: u32> Memory for Narrow<BITS> {
     type Word = NarrowWord<BITS>;
     type Plain = Alone;
+    type OwnWord = NarrowWord<BITS>;
+    type OwnPlain = Alone;
 
     #[track_caller]
     fn fence(order: Ordering) {

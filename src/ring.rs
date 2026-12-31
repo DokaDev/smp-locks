@@ -9,8 +9,8 @@ use crate::memory::{Memory, Plain, Word};
 /// `SLOTS` is a power of two, so that the numbers can run over.
 pub struct Ring<M: Memory, const SLOTS: usize> {
     /// How many were put in and taken out since the start.
-    put: M::Word,
-    taken: M::Word,
+    put: M::OwnWord,
+    taken: M::OwnWord,
     slots: [M::Plain; SLOTS],
 }
 
@@ -18,8 +18,8 @@ impl<M: Memory, const SLOTS: usize> Ring<M, SLOTS> {
     pub const NEW: Self = {
         assert!(SLOTS.is_power_of_two());
         Self {
-            put: M::Word::ZERO,
-            taken: M::Word::ZERO,
+            put: M::OwnWord::ZERO,
+            taken: M::OwnWord::ZERO,
             slots: [const { M::Plain::ZERO }; SLOTS],
         }
     };

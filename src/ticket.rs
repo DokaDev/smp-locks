@@ -7,7 +7,8 @@ use core::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 use crate::memory::{Memory, Word};
 use crate::{Lock, TryLock};
 
-/// Free if both are equal.
+/// Free if both are equal. They lie in one line of the cache, as usual: who waits reads only `served`,
+/// but loses the line to each CPU that draws a number.
 pub struct Ticket<M: Memory> {
     next: M::Word,
     served: M::Word,

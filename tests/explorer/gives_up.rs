@@ -17,6 +17,8 @@ pub struct Impatient;
 impl Memory for Impatient {
     type Word = Shared;
     type Plain = Alone;
+    type OwnWord = Shared;
+    type OwnPlain = Alone;
 
     #[track_caller]
     fn fence(order: Ordering) {

@@ -15,12 +15,12 @@ use crate::memory::{Memory, Word};
 /// one was outside once. A CPU that stays inside holds up every writer.
 pub struct Inside<M: Memory, const CPUS: usize> {
     /// Odd while the CPU is inside. Written by that CPU alone.
-    times: [M::Word; CPUS],
+    times: [M::OwnWord; CPUS],
 }
 
 impl<M: Memory, const CPUS: usize> Inside<M, CPUS> {
     pub const NEW: Self = Self {
-        times: [const { M::Word::ZERO }; CPUS],
+        times: [const { M::OwnWord::ZERO }; CPUS],
     };
 
     #[inline]
@@ -70,12 +70,12 @@ impl<M: Memory, const CPUS: usize> Inside<M, CPUS> {
 /// have said the old one.
 pub struct Marks<M: Memory, const CPUS: usize> {
     /// 0 if the CPU uses nothing. Written by that CPU alone.
-    used: [M::Word; CPUS],
+    used: [M::OwnWord; CPUS],
 }
 
 impl<M: Memory, const CPUS: usize> Marks<M, CPUS> {
     pub const NEW: Self = Self {
-        used: [const { M::Word::ZERO }; CPUS],
+        used: [const { M::OwnWord::ZERO }; CPUS],
     };
 
     /// Returns what the word says now, not 0. That stays as it is until `leave`. Begins again if the

@@ -19,8 +19,8 @@ struct Slot<M: Memory> {
 /// `SLOTS` is a power of two and at least 2.
 pub struct ManyRing<M: Memory, const SLOTS: usize> {
     /// The next place to put something, and the next one to take it from.
-    put: M::Word,
-    taken: M::Plain,
+    put: M::OwnWord,
+    taken: M::OwnPlain,
     slots: [Slot<M>; SLOTS],
 }
 
@@ -28,8 +28,8 @@ impl<M: Memory, const SLOTS: usize> ManyRing<M, SLOTS> {
     pub const NEW: Self = {
         assert!(SLOTS.is_power_of_two() && SLOTS > 1);
         Self {
-            put: M::Word::ZERO,
-            taken: M::Plain::ZERO,
+            put: M::OwnWord::ZERO,
+            taken: M::OwnPlain::ZERO,
             slots: [const {
                 Slot {
                     turn: M::Word::ZERO,
