@@ -79,7 +79,7 @@ MISTAKES = [
     (APIC, 2, "call: no end of interrupt", 'extern "C" fn call(_: u64) {\n    end_of_interrupt();\n', 'extern "C" fn call(_: u64) {\n'),
     (APIC, 2, "start_own: controller not turned on", "SOFTWARE_ENABLE | SPURIOUS", "SPURIOUS"),
     (APIC, 2, "old controller not touched", "    unsafe { move_old_controller() };\n", "    let _ = move_old_controller;\n",
-     "the firmware has masked all its lines"),
+     "the firmware has masked all 16 lines, read at the start and at the end of a boot. Two of them were asking"),
     (APIC, 2, "set_timer: a count of 0 for a time that is over", "(scale(steps, timer, clock) + 1)", "scale(steps, timer, clock)"),
     (APIC, 2, "timer: does not note that it came", "    own.timer_came.store(now, Relaxed);\n", "    let _ = now;\n"),
     (APIC, 2, "timer: not set again", "    set_timer(run::tick(own).map_or(deadline, |next| next.min(deadline)));\n", "    let _ = run::tick(own);\n"),
