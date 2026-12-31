@@ -90,7 +90,7 @@ Not tried: the number beside the words, and the number of a CPU that goes inside
 
 - It knows no time. How long somebody waits, and whether a CPU is left out while others go on, it cannot say. It does check that an end can be reached from every state, where all orders were tried.
 - It knows no lines of the cache.
-- A read that gets its value from a later write. The rules of the language forbid it only if one side reads with acquire what the other one wrote with release. A program that goes step by step never shows it, and x86 does not do it. 5,220 of the 1,000,000 programs have further results because of that.
+- A read that gets its value from a later write. The rules of the language forbid it only if one side reads with acquire what the other one wrote with release, or if fences do the same. A program that goes step by step never shows it, and x86 does not do it. 5,220 of the 1,000,000 programs have further results because of that.
 - What follows from that for the library is worked out by hand, not run. Two CPUs that each read the sum of the counter and then add can, by the standard, both see the addition of the other. Across two structures, answers like "not free", "somebody writes" or the count of a ticket lock can fit no order of steps. That one CPU at a time holds a lock does not rest on this.
 - x86 is not always stricter than the standard. 15 of the 1,000,000 programs have results on x86 that the standard forbids. In all 15 a CPU writes a word with a weaker order, then reads it and another one sequentially consistently. That is why each case runs with both memories.
 - Interrupts count as part of the program of their CPU. The rules of the language promise that to nobody.
