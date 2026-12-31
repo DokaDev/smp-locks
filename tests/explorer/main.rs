@@ -20,6 +20,7 @@ mod search;
 mod single;
 mod small;
 mod stacks;
+mod stocks;
 mod structures;
 mod table;
 mod views;

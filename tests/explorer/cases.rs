@@ -13,6 +13,7 @@ use crate::interrupts::{Interrupted, When};
 use crate::locks::{Ask, Count};
 use crate::narrow::Narrow;
 use crate::orders::{Orders, Takes};
+use crate::stocks::{Extra, Off, Pages};
 use crate::structures::{
     Act, Copies, CutOffInRing, ManyToOne, OneToOne, Pairs, ReadInInterrupt, Sums, SumsInInterrupt,
     SumsWithLess, Things, Until,
@@ -261,6 +262,27 @@ pub fn parts() -> Vec<Part> {
             ],
         },
         Part {
+            name: "stock",
+            source: "src/stock.rs",
+            cases: vec![
+                case("1 of 1", || {
+                    Pages::<3, 1, 1>::new(TAKE_TWO_AND_PUT, Extra::Nothing)
+                }),
+                case("1 of 2", || {
+                    Pages::<4, 2, 1>::new(TAKE_TWO_AND_PUT, Extra::Nothing)
+                }),
+                case("2 of 2", || {
+                    Pages::<5, 2, 2>::new(TAKE_TWO_AND_PUT, Extra::Nothing)
+                }),
+                case("3 CPUs", || {
+                    Pages::<4, 2, 1>::new(THREE_TAKE, Extra::Nothing)
+                }),
+                case("interrupts off", || {
+                    Pages::<4, 2, 1>::new(TAKE_AND_PUT, Extra::Interrupt(Off::AllTheTime))
+                }),
+            ],
+        },
+        Part {
             name: "wrong",
             source: "",
             cases: mistakes(),
@@ -381,6 +403,18 @@ fn mistakes() -> Vec<Named> {
             Things::<4, 1>::new(BACK_AGAIN_FOUR).filled()
         })
         .wrong_each("every thing once", NOT_ORDERED),
+        case("stock, interrupts on", || {
+            Pages::<4, 2, 1>::new(TAKE_AND_PUT, Extra::Interrupt(Off::Never))
+        })
+        .wrong(STUCK),
+        case("stock, interrupts off with the lock", || {
+            Pages::<4, 2, 1>::new(TAKE_AND_PUT, Extra::Interrupt(Off::WithTheLock))
+        })
+        .wrong(NOT_ORDERED),
+        case("stock, none left", || {
+            Pages::<4, 3, 3>::new(THREE_TAKE, Extra::NoneLeft)
+        })
+        .wrong("none for this CPU, and in the stocks"),
     ]
 }
 
@@ -393,4 +427,5 @@ use Act::{Put, Take};
 static BACK_AGAIN: &[&[Act]] = &[&[Take, Take], &[Take, Take, Put]];
 static BACK_AGAIN_FOUR: &[&[Act]] = &[&[Take, Take], &[Take, Take, Take, Put]];
 static TAKE_AND_PUT: &[&[Act]] = &[&[Take, Put, Take, Put], &[Take, Put, Take, Put]];
+static TAKE_TWO_AND_PUT: &[&[Act]] = &[&[Take, Take, Put, Put], &[Take, Take, Put, Put]];
 static THREE_TAKE: &[&[Act]] = &[&[Take, Put], &[Take, Put], &[Take, Put]];
