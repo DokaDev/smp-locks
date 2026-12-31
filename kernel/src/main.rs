@@ -106,7 +106,7 @@ fn on_purpose(info: &BootInfo) {
     }
     if cfg!(feature = "reports") {
         // Not all: the machine underneath can take a CPU away, and the first report stops it before its
-        // page fault.
+        // page fault. With two CPUs that would still be a false alarm.
         report::expect(exceptions::PAGE_FAULT, behind..behind + 1, all.len().min(2));
         run::on(all, "reports", 1_000_000, &fault);
     }

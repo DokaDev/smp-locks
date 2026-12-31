@@ -31,9 +31,15 @@ pub struct All<L: Lock<Real>> {
     access: Locked<L>,
     shared: Shared,
     first_page: u64,
-    /// How often the lock was taken.
+    /// How often the lock was taken for a request. Both are only written with the lock held: a locked
+    /// addition by all CPUs would be a second thing that they want, and be measured too.
     visits: AtomicU64,
     refused: AtomicU64,
+}
+
+/// For the CPU that holds the lock.
+fn add_one(word: &AtomicU64) {
+    word.store(word.load(Relaxed) + 1, Relaxed);
 }
 
 /// The same for the CPU with this place.
@@ -42,8 +48,8 @@ pub struct Behind<'a, L: Lock<Real>>(pub &'a All<L>, pub usize);
 impl<L: Lock<Real>> Common for Behind<'_, L> {
     fn take(&self, count: usize, mut keep: impl FnMut(usize)) {
         let Behind(all, place) = self;
-        all.visits.fetch_add(1, Relaxed);
         with(&all.access, &all.shared, *place, |buddy| {
+            add_one(&all.visits);
             for _ in 0..count {
                 let Ok(range) = buddy.alloc(1, 1) else {
                     break;
@@ -55,16 +61,17 @@ impl<L: Lock<Real>> Common for Behind<'_, L> {
 
     fn give(&self, pages: impl Iterator<Item = usize>) {
         let Behind(all, place) = self;
-        all.visits.fetch_add(1, Relaxed);
         with(&all.access, &all.shared, *place, |buddy| {
+            add_one(&all.visits);
             for page in pages {
                 let range = PageRange {
                     first: page as u64,
                     count: 1,
                 };
                 // SAFETY: nobody here ever writes to a page.
-                let refused = unsafe { buddy.free(range) }.is_err();
-                all.refused.fetch_add(u64::from(refused), Relaxed);
+                if unsafe { buddy.free(range) }.is_err() {
+                    add_one(&all.refused);
+                }
             }
         });
     }
