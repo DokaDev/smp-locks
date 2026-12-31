@@ -12,7 +12,7 @@ use core::sync::atomic::{
 use two_at_once::counter::Counter;
 use two_at_once::free_list::FreeList;
 use two_at_once::many_ring::ManyRing;
-use two_at_once::memory::Real;
+use two_at_once::memory::{Memory, Plain, Real};
 use two_at_once::numbered::Numbered;
 use two_at_once::replaced::{Inside, Marks};
 use two_at_once::ring::Ring;
@@ -40,6 +40,9 @@ pub fn all(tries: &mut Tries) {
     for count in counts().filter(|count| *count > 1) {
         many_ring::<2>(tries, count);
         many_ring::<64>(tries, count);
+    }
+    if wake::there() > 2 {
+        writer_cut_off(tries);
     }
     free_list::<32>(tries);
     free_list::<0>(tries);
@@ -205,6 +208,104 @@ fn many_ring<const SLOTS: usize>(tries: &mut Tries, count: usize) {
         EACH * (count - 1)
     );
     tries.ends(wrong == 0 && !left);
+}
+
+/// The real memory, but a write of the second CPU stays away in the middle of the ring: it has its slot
+/// and has not filled it.
+struct CutOff;
+
+struct PlainCutOff(<Real as Memory>::Plain);
+
+/// The second CPU is about to put something in, is away, is done.
+static AWAY: AtomicUsize = AtomicUsize::new(DONE);
+const NEXT: usize = 0;
+const IS_AWAY: usize = 1;
+const DONE: usize = 2;
+/// How often the reader has looked after the third CPU was done. The second one comes back after
+/// `LOOKS`.
+static LOOKED: AtomicUsize = AtomicUsize::new(0);
+const LOOKS: usize = 1_000;
+
+impl Memory for CutOff {
+    type Word = <Real as Memory>::Word;
+    type Plain = PlainCutOff;
+
+    fn fence(order: core::sync::atomic::Ordering) {
+        Real::fence(order);
+    }
+
+    fn pause() {
+        Real::pause();
+    }
+}
+
+impl Plain for PlainCutOff {
+    const ZERO: Self = PlainCutOff(Plain::ZERO);
+
+    unsafe fn read(&self) -> usize {
+        // SAFETY: the same promise.
+        unsafe { self.0.read() }
+    }
+
+    unsafe fn write(&self, value: usize) {
+        if cpu::this().number() == 1 && AWAY.load(Relaxed) == NEXT {
+            AWAY.store(IS_AWAY, Release);
+            while LOOKED.load(Acquire) < LOOKS {
+                spin_loop();
+            }
+            AWAY.store(DONE, Release);
+        }
+        // SAFETY: the same promise.
+        unsafe { self.0.write(value) };
+    }
+}
+
+/// The third CPU fills the slots behind the one of the CPU that is away.
+fn writer_cut_off(tries: &mut Tries) {
+    const BEHIND: usize = 10;
+
+    let ring = Apart(ManyRing::<CutOff, 64>::NEW);
+    let is_behind = AtomicBool::new(false);
+    let [meanwhile, wrong] = [const { AtomicUsize::new(0) }; 2];
+    LOOKED.store(0, Relaxed);
+    AWAY.store(NEXT, Relaxed);
+    run::on(first(3), "writer_cut_off", LIMIT_US, &|place| match place {
+        1 => assert!(ring.0.put(1), "the ring is empty"),
+        2 => {
+            while AWAY.load(Acquire) == NEXT {
+                spin_loop();
+            }
+            for number in 2..2 + BEHIND {
+                assert!(ring.0.put(number), "the ring has room");
+            }
+            is_behind.store(true, Release);
+        }
+        _ => {
+            let mut expected = 1;
+            while expected < 2 + BEHIND {
+                let all_are_there = is_behind.load(Acquire);
+                // SAFETY: only this CPU takes something out.
+                let value = unsafe { ring.0.take() };
+                // Still away after the value was taken.
+                let is_away = AWAY.load(Acquire) == IS_AWAY;
+                if let Some(value) = value {
+                    meanwhile.fetch_add(usize::from(is_away), Relaxed);
+                    wrong.fetch_add(usize::from(value != expected), Relaxed);
+                    expected += 1;
+                } else if all_are_there {
+                    LOOKED.fetch_add(1, Release);
+                }
+                spin_loop();
+            }
+        }
+    });
+    let looked = LOOKED.load(Relaxed);
+    let [meanwhile, wrong] = [meanwhile, wrong].map(AtomicUsize::into_inner);
+    print!(
+        "MANY_RING writer_cut_off cpus=3 filled_behind={BEHIND} looked={looked} \
+         taken_meanwhile={meanwhile} wrong_afterwards={wrong}"
+    );
+    tries.ends(looked >= LOOKS && meanwhile == 0 && wrong == 0);
 }
 
 /// Each CPU takes two things and gives them back in the same order, so the first one is the first of
