@@ -22,13 +22,13 @@ use crate::run::{self, Meeting};
 use crate::{apic, wake};
 
 /// The allocator says that only one CPU at a time may have it. Here all have it.
-struct Shared(UnsafeCell<Option<Buddy>>);
+pub(super) struct Shared(pub(super) UnsafeCell<Option<Buddy>>);
 
 // SAFETY: with a lock around each use this is sound. Without one it is not, and is meant not to be.
 unsafe impl Sync for Shared {}
 
 /// How a CPU gets the allocator for one request.
-trait Access: Sync {
+pub(super) trait Access: Sync {
     const NEW: Self;
     /// Whether it keeps the CPUs apart.
     const LOCKED: bool;
@@ -45,7 +45,7 @@ impl Access for Nothing {
     fn unlock(&self, _: usize) {}
 }
 
-struct Locked<L: Lock<Real>> {
+pub(super) struct Locked<L: Lock<Real>> {
     lock: Apart<L>,
     places: [Apart<L::Place>; MOST],
 }
@@ -69,7 +69,7 @@ impl<L: Lock<Real>> Access for Locked<L> {
 }
 
 /// One request.
-fn with<A: Access, R>(
+pub(super) fn with<A: Access, R>(
     access: &A,
     shared: &Shared,
     place: usize,
@@ -83,7 +83,7 @@ fn with<A: Access, R>(
 }
 
 /// Pages that the allocator may hand out, and how many each CPU holds at the same time.
-const POOL: usize = 1024;
+pub(super) const POOL: usize = 1024;
 const HELD: usize = 8;
 
 /// The largest block of the allocator. A block whose place and size come from two different CPUs may
@@ -92,7 +92,7 @@ const MARGIN: u64 = 512;
 
 /// A map with nothing in it but the pool, and behind a margin one page in which the allocator keeps its
 /// books. Returns the number of the first page too.
-fn map_of_pool(map: &MemoryMap) -> (u64, [u8; 48]) {
+pub(super) fn map_of_pool(map: &MemoryMap) -> (u64, [u8; 48]) {
     let books = MARGIN + POOL as u64 + MARGIN;
     let piece = memory::piece(map, books + 1).expect("no piece of memory for the pool");
     let mut bytes = [0; 48];
