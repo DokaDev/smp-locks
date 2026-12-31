@@ -21,7 +21,7 @@ How often, with 2, 4 and 8 CPUs. A run in which nothing went wrong proves nothin
 
 ## Order
 
-Small tries with two to four CPUs and one or two words, each with all results that can come out. x86_64 is said to allow only one surprise: a CPU reads another word before its own write is seen by the others.
+Small tries with two to four CPUs and one or two words, each with all results that can come out. x86_64 is said to have only one cause for a surprise: a CPU reads another word before its own write is seen by the others. Of the tries below only the first one can show it.
 
 | Try | Can a surprise come out |
 |---|---|
@@ -76,6 +76,7 @@ Around them:
 
 - All orders of steps for 2 and 3 CPUs, a few operations each. Beyond that random ones from fixed seeds, and it says so.
 - Two kinds of memory: that of x86_64, where writes wait in a queue of their CPU, and the weaker one that the rules of the language allow.
+- Not covered: a read that gets a value which is written only later. The rules of the language do not forbid it for the weakest order, and a program that goes step by step cannot show it.
 - What it looks for: two at once behind a lock, a lost write, a thing handed out twice, memory used after it was given back, no CPU can go on.
 - It has to find what is known to be wrong: each try from above that is expected to go wrong. Every order in the library is made weaker by one step, one at a time: either the explorer finds what breaks, or the weaker one is enough and is taken.
 
