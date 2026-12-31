@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Runs the library through all orders of steps, with two kinds of memory.
+//!
+//! Without arguments all that takes seconds. `list` names everything, a name or its beginning runs
+//! that alone. `replay <case> <memory> <moves> [<place> <order>]` shows one order of steps, as a
+//! failure prints it.
+
+mod axioms;
+mod cases;
+mod flows;
+mod hash;
+mod interrupts;
+mod jobs;
+mod locks;
+mod model;
+mod queues;
+mod search;
+mod single;
+mod small;
+mod stacks;
+mod table;
+mod views;
+
+use std::env;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let good = match words[..] {
+        ["list"] => {
+            for job in jobs::all() {
+                println!("{}{}", job.name, if job.long { "  (long)" } else { "" });
+            }
+            true
+        }
+        ["replay", case, memory, moves, ref weaker @ ..] => {
+            jobs::replay(case, memory, moves, weaker)
+        }
+        ref names => jobs::run(names),
+    };
+    if good {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}

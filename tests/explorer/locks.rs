@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Cases for any lock.
+
+use two_at_once::memory::Plain;
+use two_at_once::{Lock, TryLock};
+
+use crate::flows::{Alone, Case, Explored, say};
+
+/// Every CPU takes the lock `ROUNDS` times and adds 1 to a plain word each time.
+pub struct Count<L: Lock<Explored>, const CPUS: usize, const ROUNDS: usize> {
+    lock: L,
+    places: [L::Place; CPUS],
+    count: Alone,
+}
+
+impl<L: Lock<Explored>, const CPUS: usize, const ROUNDS: usize> Count<L, CPUS, ROUNDS> {
+    pub fn new() -> Self {
+        Self {
+            lock: L::NEW,
+            places: [const { L::NEW_PLACE }; CPUS],
+            count: Alone::ZERO,
+        }
+    }
+}
+
+impl<L: Lock<Explored>, const CPUS: usize, const ROUNDS: usize> Case for Count<L, CPUS, ROUNDS> {
+    fn cpus(&self) -> usize {
+        CPUS
+    }
+
+    fn cpu(&self, me: usize) {
+        let place = &self.places[me];
+        for _ in 0..ROUNDS {
+            // SAFETY: each CPU has its own place, and whether the lock keeps the others away from the
+            // count is what is tried.
+            unsafe {
+                self.lock.lock(place);
+                self.count.write(self.count.read() + 1);
+                self.lock.unlock(place);
+            }
+        }
+    }
+
+    fn end(&self, _said: &mut Vec<usize>) {
+        // SAFETY: all have ended.
+        assert_eq!(unsafe { self.count.read() }, CPUS * ROUNDS, "additions");
+    }
+}
+
+/// The first CPU waits for the lock, the others only ask for it, `ROUNDS` times each. The result is who
+/// got it.
+pub struct Ask<L: TryLock<Explored>, const CPUS: usize, const ROUNDS: usize> {
+    lock: L,
+    places: [L::Place; CPUS],
+    count: Alone,
+}
+
+impl<L: TryLock<Explored>, const CPUS: usize, const ROUNDS: usize> Ask<L, CPUS, ROUNDS> {
+    pub fn new() -> Self {
+        Self {
+            lock: L::NEW,
+            places: [const { L::NEW_PLACE }; CPUS],
+            count: Alone::ZERO,
+        }
+    }
+}
+
+impl<L: TryLock<Explored>, const CPUS: usize, const ROUNDS: usize> Case for Ask<L, CPUS, ROUNDS> {
+    fn cpus(&self) -> usize {
+        CPUS
+    }
+
+    fn cpu(&self, me: usize) {
+        let place = &self.places[me];
+        for _ in 0..ROUNDS {
+            // SAFETY: as in `Count`.
+            unsafe {
+                let has = if me == 0 {
+                    self.lock.lock(place);
+                    true
+                } else {
+                    self.lock.try_lock(place)
+                };
+                if has {
+                    self.count.write(self.count.read() + 1);
+                    self.lock.unlock(place);
+                }
+                say(usize::from(has));
+            }
+        }
+    }
+
+    fn end(&self, said: &mut Vec<usize>) {
+        // SAFETY: all have ended.
+        let count = unsafe { self.count.read() };
+        assert_eq!(count, said.iter().sum::<usize>(), "additions");
+    }
+}
