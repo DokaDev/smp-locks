@@ -29,6 +29,7 @@ test:
 boot:
 	for cpus in 1 2 3 4 8; do tools/boot.sh kvm $$cpus || exit 1; done
 	for run in $(REPORTS); do tools/boot.sh kvm 8 $$run || exit 1; done
+	tools/boot.sh tcg 9 wake
 
 # Single mistakes put into copies of the library, and who notices. In parts: make -j3 mistakes.
 MISTAKES = $(addprefix mistakes-,1 2 3)
