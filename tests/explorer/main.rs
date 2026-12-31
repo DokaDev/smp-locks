@@ -2,8 +2,9 @@
 //! Runs the library through all orders of steps, with two kinds of memory.
 //!
 //! Without arguments all that takes seconds. `list` names everything, a name or its beginning runs
-//! that alone, and what takes long only its whole name. `replay <case> <memory> <moves> [<place> <order>]` shows one order of steps, as a
-//! failure prints it. `show <program>...` gives all results of small programs like "x=1 y | y=1 x".
+//! that alone, and what takes long only its whole name. `replay <case> <memory> <moves> [<place>
+//! <order>]` shows one order of steps, as a failure prints it. `show <program>...` gives all results of
+//! small programs like "x=1 y | y=1 x".
 
 mod axioms;
 mod cases;
