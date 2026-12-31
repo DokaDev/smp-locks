@@ -202,7 +202,6 @@ extern "C" fn exception(frame: &Frame, cr2: u64) -> ! {
         catch::go_back_if_wanted(Caught::Exception, frame.rflags & INTERRUPTS != 0);
     }
     let expected = report::is_expected(frame.vector, cr2);
-    own.expected.store(expected, Relaxed);
     report::end_counted(|text| {
         writeln!(
             text,
@@ -230,6 +229,9 @@ extern "C" fn exception(frame: &Frame, cr2: u64) -> ! {
             text,
             "EXCEPTION_END cpu={} expected={expected}",
             own.number()
-        )
+        )?;
+        // Last, so that a report that is not whole does not count as expected.
+        own.expected.store(expected, Relaxed);
+        Ok(())
     })
 }

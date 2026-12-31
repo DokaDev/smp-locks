@@ -8,7 +8,7 @@
 #     measure-shared  only those of the locks with all CPUs, for BOOT_REAL_CPUS
 #     page-fault      the last CPU ends in the report of a page fault
 #     overflow        the stack of the last CPU runs over its end: a double fault, and the report names the stack
-#     reports         all CPUs have a page fault at the same moment, and every report comes out whole
+#     reports         all CPUs have a page fault at the same moment, and every report that has begun comes out whole
 #     too-long        the last CPU does not come back, and the report says which one that is
 # Runs on the host. Exit status 0 only if the kernel reported success and has found as many CPUs as the
 # machine has. Leaves build/kernel/boot.log.

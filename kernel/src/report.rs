@@ -105,10 +105,12 @@ pub fn end_counted(write: impl FnOnce(&mut Text) -> fmt::Result) -> ! {
     print_text(text);
     let mut expected = u64::from(own.expected.load(Relaxed));
     let mut reports = 1;
+    let mut not_stopped = 0;
     for other in others {
         let number = other.number();
         if !other.stopped.load(Acquire) {
             println!("NOT_STOPPED cpu={number}");
+            not_stopped += 1;
             continue;
         }
         if other.reports.load(Relaxed) > 0 {
@@ -126,8 +128,9 @@ pub fn end_counted(write: impl FnOnce(&mut Text) -> fmt::Result) -> ! {
         }
     }
     let wanted = EXPECTED[3].load(Acquire);
-    println!("REPORTS {reports} expected={expected} wanted={wanted}");
-    machine::exit(if wanted > 0 && reports >= wanted && reports == expected {
+    println!("REPORTS {reports} expected={expected} wanted={wanted} not_stopped={not_stopped}");
+    let good = wanted > 0 && reports >= wanted && reports == expected && not_stopped == 0;
+    machine::exit(if good {
         machine::SUCCESS
     } else {
         machine::FAILURE
