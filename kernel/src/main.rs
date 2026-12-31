@@ -22,6 +22,11 @@ mod tries;
 mod wake;
 
 use core::arch::naked_asm;
+use core::fmt;
+use core::sync::atomic::{
+    AtomicBool,
+    Ordering::{Acquire, Relaxed, Release},
+};
 
 use boot_info::BootInfo;
 use stacks::{STACKS, STRIDE};
@@ -79,6 +84,28 @@ extern "C" fn main(info: *const BootInfo) -> ! {
     })
 }
 
+static IS_WRITING: AtomicBool = AtomicBool::new(false);
+
+/// Takes so long to write that another CPU has stopped all others meanwhile. Only a report that is whole
+/// counts as expected.
+struct Slow;
+
+impl fmt::Display for Slow {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        IS_WRITING.store(true, Release);
+        while !report::has_begun() {
+            core::hint::spin_loop();
+        }
+        let begin = cpu::now();
+        while cpu::now() - begin < apic::from_us(100_000) {
+            core::hint::spin_loop();
+        }
+        f.write_str("written to the end")?;
+        cpu::this().expected.store(true, Relaxed);
+        Ok(())
+    }
+}
+
 /// The runs that end in a report, if this is one.
 fn on_purpose(info: &BootInfo) {
     let last = wake::there() - 1;
@@ -109,6 +136,21 @@ fn on_purpose(info: &BootInfo) {
         // page fault. With two CPUs that would still be a false alarm.
         report::expect(exceptions::PAGE_FAULT, behind..behind + 1, all.len().min(2));
         run::on(all, "reports", 1_000_000, &fault);
+    }
+    if cfg!(feature = "slow-report") {
+        assert!(last > 0, "this run needs two CPUs");
+        report::expect(exceptions::PAGE_FAULT, behind..behind + 1, 2);
+        run::on(all, "slow_report", 1_000_000, &|place| {
+            if place == last {
+                panic!("{Slow}");
+            }
+            while !IS_WRITING.load(Acquire) {
+                core::hint::spin_loop();
+            }
+            if place == 0 {
+                fault(place);
+            }
+        });
     }
     if cfg!(feature = "too-long") {
         // All others are back.

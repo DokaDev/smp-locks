@@ -24,6 +24,7 @@ page-fault = []
 overflow = []
 reports = []
 too-long = []
+slow-report = []
 
 # There is no test harness without an operating system.
 [[bin]]

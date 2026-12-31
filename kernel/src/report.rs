@@ -146,6 +146,11 @@ fn print_text(text: &Text) {
     print!("{whole}");
 }
 
+/// Whether a CPU has begun to stop the others.
+pub fn has_begun() -> bool {
+    REPORTER.load(Acquire) != NOBODY
+}
+
 /// Of the first CPU when all is done. A report of another one that has begun by now comes first.
 pub fn finish(value: u32) -> ! {
     if REPORTER
