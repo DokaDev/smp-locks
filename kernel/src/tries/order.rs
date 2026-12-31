@@ -10,12 +10,14 @@
 //! its write has to wait for the other CPU.
 //!
 //! With KVM the counters are not the same all the time: for some milliseconds one can be ahead of the
-//! others by some hundred steps, seldom by more than two thousand. Rounds in that time do not meet. They
-//! count all the same, nothing in a result depends on the clock.
+//! others by some hundred steps, seldom by more than two thousand, and once one was behind by 23,000 at
+//! the end of a boot. Then a CPU would not meet the others in any round, and with three CPUs or more the
+//! results would not show it. So the counters are compared before and after each batch of rounds. Each
+//! CPU gets the time of the round on its own counter, and a batch in which one has moved does not count.
 
 use core::arch::asm;
 use core::sync::atomic::{
-    AtomicU8, AtomicU64,
+    AtomicBool, AtomicI64, AtomicU8, AtomicU64,
     Ordering::{Acquire, Relaxed, Release},
 };
 
@@ -263,6 +265,8 @@ const RESULTS: usize = 81;
 
 /// A try whose surprise can come out goes on for so many times the rounds of the others at most.
 const MOST_PARTS: usize = 10;
+/// So many times the batches that have to count are made at most, if clocks move.
+const MOST_AGAIN: usize = 2;
 
 pub fn all(tries: &mut Tries) {
     clocks();
@@ -292,7 +296,9 @@ fn later(round: usize, place: usize) -> u64 {
 
 fn try_one(tries: &mut Tries, one: &Try, batches: usize, distance: u64) {
     let count = one.cpus.len();
-    let meeting = Meeting::new(count);
+    let together = Together::new(count);
+    // Batches that count, and those in which a clock has moved.
+    let [counted, left_out] = [const { AtomicU64::new(0) }; 2];
     let results = [const { AtomicU64::new(0) }; RESULTS];
     let spreads = &SPREADS[0];
     spreads.clear();
@@ -303,38 +309,57 @@ fn try_one(tries: &mut Tries, one: &Try, batches: usize, distance: u64) {
         has_to_come && !(0..RESULTS).any(|result| seen(result) && one.is_surprise(result))
     };
     let mut parts = 0;
-    while parts == 0 || is_missing() && parts < MOST_PARTS {
-        let earlier = parts * batches;
+    let mut enough = true;
+    while parts == 0 || enough && is_missing() && parts < MOST_PARTS {
+        let earlier = parts * MOST_AGAIN * batches;
         parts += 1;
+        let wanted = (parts * batches) as u64;
+        let goes_on = AtomicBool::new(true);
         run::on(first(count), one.name, LIMIT_US, &|place| {
             let (steps, _) = one.cpus[place];
-            for batch in earlier..earlier + batches {
+            together.compare(place);
+            for batch in earlier..earlier + MOST_AGAIN * batches {
                 if place == 0 {
                     for word in WORDS.iter().flatten() {
                         word.0.store(0, Relaxed);
                     }
                 }
-                let begin = meeting.meet() + 20 * distance;
+                let begin = together.agree(place, 20 * distance);
                 for (round, [x, y]) in WORDS.iter().enumerate() {
                     let at = begin + round as u64 * distance + later(batch * BATCH + round, place);
                     let (first, second, began) = steps(x.0.as_ptr(), y.0.as_ptr(), at);
                     READ[place].0[round].store((3 * first + second) as u8, Relaxed);
                     BEGAN[place].0[round].store(began - at, Relaxed);
                 }
-                meeting.meet();
+                together.meeting.meet();
+                let moved = together.compare(place);
                 if place == 0 {
-                    count_batch(one, &results, spreads);
+                    // By so much some of the CPUs begin later on purpose: some rounds have met still.
+                    if moved <= LATER {
+                        count_batch(one, &results, spreads);
+                        counted.fetch_add(1, Relaxed);
+                    } else {
+                        left_out.fetch_add(1, Relaxed);
+                    }
+                    goes_on.store(counted.load(Relaxed) < wanted, Relaxed);
+                }
+                together.meeting.meet();
+                if !goes_on.load(Relaxed) {
+                    break;
                 }
             }
         });
+        enough = !goes_on.into_inner();
     }
 
     print!(
         "ORDER {} cpus={count} rounds={} spread",
         one.name,
-        parts * batches * BATCH
+        counted.into_inner() * BATCH as u64
     );
     spreads.print();
+    together.print();
+    print!(" left_out={}", left_out.into_inner());
     let mut different = 0;
     let mut seen = 0;
     for (result, times) in results.iter().enumerate() {
@@ -356,7 +381,7 @@ fn try_one(tries: &mut Tries, one: &Try, batches: usize, distance: u64) {
     print!(" surprise={} seen={seen}", one.surprise);
     let as_said = if seen > 0 { one.possible } else { !has_to_come };
     // With a single result the CPUs never met.
-    tries.ends(as_said && different > 1);
+    tries.ends(as_said && different > 1 && enough);
 }
 
 fn count_batch(one: &Try, results: &[AtomicU64; RESULTS], spreads: &Spreads) {
@@ -425,7 +450,8 @@ impl Spreads {
     }
 }
 
-/// How closely the CPUs begin: after a word that says "now", and at a time that they have agreed on.
+/// How closely the CPUs begin: after a word that says "now", and at a time that they have agreed on. That
+/// has to be the same for all.
 fn beginnings(tries: &mut Tries) {
     const ROUNDS: u64 = 10_000;
 
@@ -433,6 +459,8 @@ fn beginnings(tries: &mut Tries) {
         let distance = if cpu::is_emulated() { 20_000 } else { 3_000 };
         let meeting = Meeting::new(count);
         let began = [const { Apart([const { AtomicU64::new(0) }; 2]) }; cpu::MOST];
+        let agreed = [const { Apart(AtomicU64::new(0)) }; cpu::MOST];
+        let not_the_same = AtomicU64::new(0);
         let spreads = &SPREADS;
         spreads.iter().for_each(Spreads::clear);
         run::on(first(count), "beginnings", LIMIT_US, &|place| {
@@ -446,8 +474,13 @@ fn beginnings(tries: &mut Tries) {
                     }
                 };
                 began[place].0[1].store(time, Relaxed);
+                agreed[place].0.store(at, Relaxed);
                 meeting.meet();
                 if place == 0 {
+                    let same = agreed[..count]
+                        .iter()
+                        .all(|other| other.0.load(Relaxed) == at);
+                    not_the_same.fetch_add(u64::from(!same), Relaxed);
                     for (way, spreads) in spreads.iter().enumerate() {
                         let times = began[..count].iter().map(|own| own.0[way].load(Relaxed));
                         let earliest = times.clone().min().unwrap_or(0);
@@ -462,8 +495,10 @@ fn beginnings(tries: &mut Tries) {
         spreads[0].print();
         print!(" by_time");
         spreads[1].print();
+        let not_the_same = not_the_same.load(Relaxed);
+        print!(" not_the_same={not_the_same}");
         let [by_word, by_time] = [0, 1].map(|way| spreads[way].of_hundred(50));
-        tries.ends(by_time <= by_word);
+        tries.ends(by_time <= by_word && not_the_same == 0);
     }
 }
 
@@ -475,45 +510,143 @@ pub fn clocks() {
     const CALLS: u64 = 10_000;
 
     for other in 1..wake::there() {
-        let [call, answer] = [const { Apart(AtomicU64::new(0)) }; 2];
-        let [ahead, behind] = [const { AtomicU64::new(u64::MAX) }; 2];
+        let pair = Pair::new();
+        let [ahead, behind] = [const { AtomicI64::new(0) }; 2];
         run::on(&[0, other], "clocks", LIMIT_US, &|place| {
             if place == 1 {
-                for number in 1..=CALLS {
-                    while call.0.load(Acquire) != number {
-                        core::hint::spin_loop();
-                    }
-                    answer.0.store(cpu::now_in_order(), Release);
-                }
+                pair.answer(CALLS);
                 return;
             }
-            // Its clock is ahead by no more than `most`, and behind by no more than `most_behind`.
-            let (mut most, mut most_behind) = (i64::MAX, i64::MAX);
-            let mut last = 0;
-            for number in 1..=CALLS {
-                let called = cpu::now_in_order();
-                call.0.store(number, Release);
-                let theirs = loop {
-                    let theirs = answer.0.load(Acquire);
-                    if theirs != last {
-                        break theirs;
-                    }
-                    core::hint::spin_loop();
-                };
-                let answered = cpu::now_in_order();
-                last = theirs;
-                most = most.min(theirs.wrapping_sub(called) as i64);
-                most_behind = most_behind.min(answered.wrapping_sub(theirs) as i64);
-            }
-            ahead.store(most as u64, Relaxed);
-            behind.store(most_behind as u64, Relaxed);
+            let (most, most_behind) = pair.call(CALLS);
+            ahead.store(most, Relaxed);
+            behind.store(most_behind, Relaxed);
         });
-        let [ahead, behind] = [ahead, behind].map(|steps| steps.into_inner() as i64);
-        // One of them is below 0 if the clocks differ by more than a message takes. In the middle of
-        // the two is the most likely difference.
+        let (ahead, behind) = (ahead.into_inner(), behind.into_inner());
         let middle = (ahead - behind) / 2;
         LARGEST.fetch_max(middle.unsigned_abs(), Relaxed);
         println!("CLOCK cpu={other} ahead_at_most={ahead} behind_at_most={behind} middle={middle}");
+    }
+}
+
+/// One CPU calls another one, which answers with its time.
+struct Pair {
+    call: Apart<AtomicU64>,
+    answer: Apart<AtomicU64>,
+}
+
+impl Pair {
+    const fn new() -> Self {
+        Pair {
+            call: Apart(AtomicU64::new(0)),
+            answer: Apart(AtomicU64::new(0)),
+        }
+    }
+
+    fn answer(&self, calls: u64) {
+        for number in 1..=calls {
+            while self.call.0.load(Acquire) != number {
+                core::hint::spin_loop();
+            }
+            self.answer.0.store(cpu::now_in_order(), Release);
+        }
+    }
+
+    /// By how much the clock of the other one is ahead at most, and behind at most. One of them is below
+    /// 0 if the clocks differ by more than a message takes. In the middle of the two is the most likely
+    /// difference.
+    fn call(&self, calls: u64) -> (i64, i64) {
+        let (mut ahead, mut behind) = (i64::MAX, i64::MAX);
+        let mut last = self.answer.0.load(Relaxed);
+        for number in 1..=calls {
+            let called = cpu::now_in_order();
+            self.call.0.store(number, Release);
+            let theirs = loop {
+                let theirs = self.answer.0.load(Acquire);
+                if theirs != last {
+                    break theirs;
+                }
+                core::hint::spin_loop();
+            };
+            let answered = cpu::now_in_order();
+            last = theirs;
+            ahead = ahead.min(theirs.wrapping_sub(called) as i64);
+            behind = behind.min(answered.wrapping_sub(theirs) as i64);
+        }
+        (ahead, behind)
+    }
+}
+
+/// Lets the CPUs of a run begin at the same moment, although their clocks differ.
+pub(super) struct Together {
+    pub(super) meeting: Meeting,
+    count: usize,
+    pairs: [Pair; cpu::MOST],
+    /// How far the clock of each CPU is ahead of that of the first one: now, least and most so far.
+    ahead: [[AtomicI64; 3]; cpu::MOST],
+    /// By the clock of the first CPU.
+    time: AtomicU64,
+}
+
+impl Together {
+    pub(super) fn new(count: usize) -> Self {
+        Together {
+            meeting: Meeting::new(count),
+            count,
+            pairs: [const { Pair::new() }; cpu::MOST],
+            ahead: [const {
+                [
+                    AtomicI64::new(0),
+                    AtomicI64::new(i64::MAX),
+                    AtomicI64::new(i64::MIN),
+                ]
+            }; cpu::MOST],
+            time: AtomicU64::new(0),
+        }
+    }
+
+    /// All CPUs of the run call this. The first one gets the most that a clock has moved since the last
+    /// time.
+    pub(super) fn compare(&self, place: usize) -> u64 {
+        const CALLS: u64 = 100;
+
+        if place > 0 {
+            self.pairs[place].answer(CALLS);
+            return 0;
+        }
+        let mut moved = 0;
+        for (pair, [now, least, most]) in
+            self.pairs.iter().zip(&self.ahead).take(self.count).skip(1)
+        {
+            let (ahead, behind) = pair.call(CALLS);
+            let middle = (ahead - behind) / 2;
+            moved = middle.abs_diff(now.load(Relaxed)).max(moved);
+            now.store(middle, Relaxed);
+            least.fetch_min(middle, Relaxed);
+            most.fetch_max(middle, Relaxed);
+        }
+        moved
+    }
+
+    /// Comes back when all have come, with a time so many steps later, on the clock of the CPU that
+    /// calls.
+    pub(super) fn agree(&self, place: usize, steps: u64) -> u64 {
+        self.meeting.meet();
+        if place == 0 {
+            self.time.store(cpu::now() + steps, Relaxed);
+        }
+        self.meeting.meet();
+        self.time
+            .load(Relaxed)
+            .wrapping_add_signed(self.ahead[place][0].load(Relaxed))
+    }
+
+    /// For each CPU but the first, how far its clock was ahead, from the least to the most.
+    fn print(&self) {
+        print!(" ahead=");
+        for (place, [_, least, most]) in self.ahead.iter().enumerate().take(self.count).skip(1) {
+            let comma = if place > 1 { "," } else { "" };
+            print!("{comma}{}..{}", least.load(Relaxed), most.load(Relaxed));
+        }
     }
 }
 

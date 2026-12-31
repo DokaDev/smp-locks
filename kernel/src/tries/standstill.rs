@@ -11,8 +11,9 @@ use two_at_once::read_first::ReadFirst;
 use two_at_once::ticket::Ticket;
 use two_at_once::{Lock, TryLock};
 
+use super::order::Together;
 use super::{Apart, LIMIT_US, Tries, counts, first, for_every_lock};
-use crate::run::{self, Meeting};
+use crate::run;
 use crate::{apic, cpu};
 
 pub(super) type AnyLock = Exchange<Real>;
@@ -208,7 +209,7 @@ fn circles(tries: &mut Tries) {
     for (name, in_one_order, give_up_us) in [("circle", false, 100), ("one", true, 1_000_000)] {
         for count in counts().filter(|count| *count > 1) {
             let locks = [const { Apart(AnyLock::NEW) }; cpu::MOST];
-            let meeting = Meeting::new(count);
+            let together = Together::new(count);
             let given_up = AtomicUsize::new(0);
             let rounds = AtomicU64::new(0);
             run::on(first(count), "circles", LIMIT_US, &|place| {
@@ -218,9 +219,10 @@ fn circles(tries: &mut Tries) {
                 } else {
                     (place, next)
                 };
+                together.compare(place);
                 for _ in 0..ROUNDS {
                     let before = given_up.load(Relaxed);
-                    let begin = meeting.meet() + apic::from_us(1);
+                    let begin = together.agree(place, apic::from_us(1));
                     while cpu::now() < begin {}
                     // SAFETY: this lock needs no place, and both are given back below.
                     unsafe { locks[one].0.lock(&()) };
@@ -236,7 +238,7 @@ fn circles(tries: &mut Tries) {
                     }
                     // SAFETY: taken above.
                     unsafe { locks[one].0.unlock(&()) };
-                    meeting.meet();
+                    together.meeting.meet();
                     if place == 0 && given_up.load(Relaxed) > before {
                         rounds.fetch_add(1, Relaxed);
                     }
