@@ -9,6 +9,7 @@
 mod alone;
 mod contended;
 mod handed_over;
+mod interrupts_off;
 mod pages;
 mod structures;
 
@@ -29,8 +30,9 @@ use crate::{apic, wake};
 const LIMIT_US: u64 = 5_000_000;
 /// How long the CPUs of a row are at it.
 const FOR_US: u64 = 10_000;
-/// The same with fewer real CPUs: the machine underneath has to take CPUs away many times in it.
-const SHARED_FOR_US: u64 = 200_000;
+/// The same with fewer real CPUs, twice for each lock: the machine underneath has to take CPUs away many
+/// times in it.
+const SHARED_FOR_US: u64 = 500_000;
 
 /// As in `for_every_lock`.
 const LOCKS: [&str; 6] = [
@@ -100,6 +102,7 @@ pub fn all(map: &MemoryMap, shared: bool) -> bool {
         alone::all(&mut rows);
         handed_over::all(&mut rows);
         contended::all(&mut rows, numbers(), FOR_US);
+        interrupts_off::all(&mut rows);
         pages::all(&mut rows, map);
         structures::all(&mut rows);
     }

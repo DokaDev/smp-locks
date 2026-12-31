@@ -49,7 +49,7 @@ pub(super) fn lock_within(lock: &AnyLock, us: u64) -> bool {
 }
 
 /// So that a lock is held for a part of the time.
-fn work() {
+pub fn work() {
     for _ in 0..20 {
         core::hint::spin_loop();
     }
@@ -108,36 +108,41 @@ fn interrupts_on(tries: &mut Tries) {
 }
 
 /// Off from before the lock is asked for until it is given back. In a queue it has to be like this: an
-/// interrupt would stand behind the code that it cuts off.
-fn off_while_waiting<L: Lock<Real>>(tries: &mut Tries, name: &str) {
-    interrupts_off::<L>(tries, name, "while_waiting", |lock, place| {
-        cpu::interrupts_off();
-        let since = cpu::now();
-        // SAFETY: the place is used by the code alone, and outlives the lock.
-        unsafe { lock.lock(place) };
-        since
-    });
+/// interrupt would stand behind the code that it cuts off. Returns the time since when they are off.
+///
+/// Nobody else uses the place, and it outlives the lock.
+pub fn take_while_waiting<L: Lock<Real>>(lock: &L, place: &L::Place) -> u64 {
+    cpu::interrupts_off();
+    let since = cpu::now();
+    // SAFETY: said above.
+    unsafe { lock.lock(place) };
+    since
 }
 
 /// Off only while the lock is held. A CPU that does not get it at once lets interrupts in before it asks
 /// again, so it never stands in a queue.
-fn off_while_holding<L: TryLock<Real>>(tries: &mut Tries, name: &str) {
-    interrupts_off::<L>(tries, name, "while_holding", |lock, place| {
-        loop {
-            cpu::interrupts_off();
-            let since = cpu::now();
-            // SAFETY: as above.
-            if unsafe { lock.try_lock(place) } {
-                return since;
-            }
-            cpu::interrupts_on();
-            core::hint::spin_loop();
+pub fn take_while_holding<L: TryLock<Real>>(lock: &L, place: &L::Place) -> u64 {
+    loop {
+        cpu::interrupts_off();
+        let since = cpu::now();
+        // SAFETY: as above.
+        if unsafe { lock.try_lock(place) } {
+            return since;
         }
-    });
+        cpu::interrupts_on();
+        core::hint::spin_loop();
+    }
 }
 
-/// The same with interrupts off. `take` comes back with the lock and with the time since when they are
-/// off. Nobody gives up here, so a CPU that waits for itself ends the machine.
+fn off_while_waiting<L: Lock<Real>>(tries: &mut Tries, name: &str) {
+    interrupts_off::<L>(tries, name, "while_waiting", take_while_waiting);
+}
+
+fn off_while_holding<L: TryLock<Real>>(tries: &mut Tries, name: &str) {
+    interrupts_off::<L>(tries, name, "while_holding", take_while_holding);
+}
+
+/// The same with interrupts off. `take` comes back with the lock. Nobody gives up here, so a CPU that waits for itself ends the machine.
 fn interrupts_off<L: Lock<Real>>(
     tries: &mut Tries,
     name: &str,

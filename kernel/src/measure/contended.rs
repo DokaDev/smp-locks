@@ -35,9 +35,9 @@ struct Load {
 }
 
 /// How often a CPU has waited so long. Eight for each power of two.
-struct Waits([AtomicU32; 512]);
+pub(super) struct Waits([AtomicU32; 512]);
 
-static WAITS: [Apart<Waits>; MOST] =
+pub(super) static WAITS: [Apart<Waits>; MOST] =
     [const { Apart(Waits([const { AtomicU32::new(0) }; 512])) }; MOST];
 
 impl Waits {
@@ -59,14 +59,21 @@ impl Waits {
     }
 
     /// Only the CPU that these belong to.
-    fn add(&self, steps: u64) {
+    pub(super) fn add(&self, steps: u64) {
         let times = &self.0[Self::number(steps)];
         times.store(times.load(Relaxed) + 1, Relaxed);
     }
 }
 
+pub(super) fn forget_waits() {
+    WAITS
+        .iter()
+        .flat_map(|waits| &waits.0.0)
+        .for_each(|times| times.store(0, Relaxed));
+}
+
 /// What so many of a hundred waits of all CPUs do not exceed.
-fn of_hundred(percent: u64) -> u64 {
+pub(super) fn of_hundred(percent: u64) -> u64 {
     let times = |number: usize| -> u64 {
         WAITS
             .iter()
@@ -108,10 +115,7 @@ fn row<L: Lock<Real>>(rows: &mut Rows, load: &Load, name: &'static str) {
     let free = rate(count, load.us, turn);
 
     // Once more with two readings of the clock in each turn, which would make the rate a smaller one.
-    WAITS
-        .iter()
-        .flat_map(|waits| &waits.0.0)
-        .for_each(|times| times.store(0, Relaxed));
+    forget_waits();
     let longest = [const { AtomicU64::new(0) }; MOST];
     let timed = rate(count, load.us, |place| {
         let asked = cpu::now_in_order();

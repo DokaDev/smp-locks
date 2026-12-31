@@ -6,7 +6,7 @@ mod locks;
 mod noticed;
 pub mod order;
 mod pages;
-mod standstill;
+pub mod standstill;
 pub mod stock;
 mod structures;
 mod without;
