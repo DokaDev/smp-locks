@@ -37,7 +37,13 @@ fn main() -> ExitCode {
     let good = match words[..] {
         ["list"] => {
             for job in jobs::all() {
-                println!("{}{}", job.name, if job.long { "  (long)" } else { "" });
+                let note = match (job.name.as_str(), job.long) {
+                    // With that much it was not done.
+                    ("mcs/4x2", _) => "  (long, takes more than 2.9 GB of memory)",
+                    (_, true) => "  (long)",
+                    (_, false) => "",
+                };
+                println!("{}{note}", job.name);
             }
             true
         }
