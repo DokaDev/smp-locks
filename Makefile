@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-.PHONY: check test boot clean
+.PHONY: check test boot instructions clean
 
 # Each ends in a report of the kernel that is made for it.
 REPORTS = page-fault overflow reports too-long
-RUNS = wake $(REPORTS)
+RUNS = wake instructions $(REPORTS)
 
 # Everything except the boot.
 check:
@@ -24,6 +24,10 @@ test:
 boot:
 	for cpus in 1 2 3 4 8; do tools/boot.sh kvm $$cpus || exit 1; done
 	for run in $(REPORTS); do tools/boot.sh kvm 8 $$run || exit 1; done
+
+# What the compiler makes of each operation of the library.
+instructions:
+	tools/instructions.py
 
 clean:
 	rm -rf build
