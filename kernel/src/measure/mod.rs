@@ -145,8 +145,8 @@ fn long_work() -> u64 {
 }
 
 /// So many rounds that touch no memory. Each has to wait for the product of the one before, so that the time
-/// is that of the multiplications. A loop that only counts took twice as long in the code of some locks as in
-/// that of others, depending on where in a line it lay.
+/// is that of the multiplications. A loop that only counts took about twice as long with some locks as with
+/// others. Where in a line it lay is the likely reason, so this one begins with a line.
 fn work(rounds: u64) {
     if rounds > 0 {
         // SAFETY: only registers.
