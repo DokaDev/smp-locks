@@ -13,7 +13,7 @@
 # BUILD=no        starts what was built before
 # BUILD=only      builds and starts nothing
 # BOOT_LIMIT      limit in time, in seconds
-# BOOT_REAL_CPUS  how many CPUs of the computer the machine may use at the same time, as many as it has if not set
+# BOOT_REAL_CPUS  how many CPUs of the computer the CPUs of the machine have to share, all of the computer if not set
 set -eu
 accel=${1:-kvm} cpus=${2:-2} run=${3:-}
 case $accel in
@@ -41,17 +41,19 @@ if [ "${BUILD:-yes}" != no ]; then
 fi
 [ "${BUILD:-yes}" != only ] || exit 0
 
-# The same virtual machine as in tests/machine.py of first-light, with more CPUs.
+# The same virtual machine as in tests/machine.py of first-light, with more CPUs. The limit of the container is
+# a share of time for all its CPUs together: with no more than the machine has, QEMU itself would use some of it
+# up, and then all of them stop at once.
 status=0
 # shellcheck disable=SC2016
-(cd "$loader" && DEV_CPUS=${BOOT_REAL_CPUS:-$cpus} ./dev sh -c 'cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd
-    exec timeout -k 5 "$4" qemu-system-x86_64 -machine q35 -accel "$1" -cpu "$2" -m 256 \
+(cd "$loader" && DEV_CPUS=$((cpus + 1)) ./dev sh -c 'cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd
+    exec ${5:+taskset -c "0-$(($5 - 1))"} timeout -k 5 "$4" qemu-system-x86_64 -machine q35 -accel "$1" -cpu "$2" -m 256 \
         -smp "$3" -nodefaults -vga std -display none -no-reboot \
         -drive if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
         -drive if=pflash,format=raw,unit=1,file=/tmp/vars.fd \
         -drive format=raw,snapshot=on,file=build/kernel.img \
         -serial stdio -device isa-debug-exit,iobase=0xf4,iosize=0x04' \
-    sh "$accel" "$cpu" "$cpus" "$limit") </dev/null >"$log" || status=$?
+    sh "$accel" "$cpu" "$cpus" "$limit" "${BOOT_REAL_CPUS:-}") </dev/null >"$log" || status=$?
 
 # The firmware moves the cursor and clears the screen.
 sed -i 's/\x1b\[[0-9;?=]*[A-Za-z]//g; s/\r//g' "$log"
