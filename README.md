@@ -2,7 +2,7 @@
 
 Research notes: several CPUs use the same memory at the same time. What breaks without an agreement, which locks there are, and what goes without one, x86_64.
 
-2026-12-31: tried in [all orders](docs/all-orders.md) and in the kernel, and [measured](docs/measurements.md). Which mistakes in the kernel's own part would be noticed is not finished.
+2026-12-31: tried in [all orders](docs/all-orders.md) and in the kernel, [measured](docs/measurements.md), and [mistakes](docs/mistakes.md) put in to see what notices them.
 
 ## Questions
 
@@ -58,6 +58,7 @@ With an agreement each of these was right in every boot, with 1, 2, 3, 4 and 8 C
 - With 8 CPUs a stock of pages for each CPU with one stack still goes to the lock 16,016 times in 527,974 requests, with two stacks 24 times. A CPU that takes and gives two in turn at the edge goes there in half of its requests with one stack, never with two.
 - What lies in a stock is missing for the others: with 8 CPUs one of them got 912 of 1024 pages with one stack and 800 with two, until the other stocks were emptied.
 - Tries in which CPUs have to meet need clocks that agree. Here they differ by some hundred steps, once by 23,200. With one clock moved by that much on purpose, the tries for the order of writes and reads all ended as expected, although nearly no round had met: both read the old word once in 51,200 rounds. Now the clocks are compared before and after each 1024 rounds, and rounds in which one moved do not count. Before that the 30 to 42 % above were 0.4 to 17 %.
+- 92 mistakes put into the kernel's own part, one at a time: 75 were noticed, 14 have no effect here, 3 were not tried ([mistakes.md](docs/mistakes.md)). In a first round 14 were noticed by nobody, among them a register that the interrupt did not give back and a report that was cut off. The tries had compared the locks, not what they stand on.
 - With 9 CPUs, without KVM, all reports of a fault were lost at first. The message that stops the others also went to a CPU that had no exception table yet.
 
 ## Measurements
@@ -99,10 +100,11 @@ Conclusion for a kernel that may run in a virtual machine:
 - Why the clock of one CPU was about 6 µs behind that of another one at the end of one boot of 20.
 - By the standard, worked out by hand and not run, two CPUs that each read the sum of the counter and then add can both see the addition of the other. x86 does not do it. How to write it so that the standard forbids it too, at the same price, was not looked for.
 - More than 8 CPUs were only started, not measured.
+- Nothing ran on a real CPU without a virtual machine. How long to wait while the other CPUs start, and whether a message can overtake the writes before it, does not show here.
 - Growing pauses with interrupts on while waiting, and a part for each CPU with fewer real CPUs, were not measured.
 
 ## To repeat
 
-Needs podman and make, and the submodules: `git submodule update --init`. `make check` runs the tests and builds every run of the kernel, `make boot` starts them in QEMU, `tools/boot.sh tcg 4` does it without KVM. `make -j3 mistakes` puts the mistakes into the library. `tools/measure.py` takes the times.
+Needs podman and make, and the submodules: `git submodule update --init`. `make check` runs the tests and builds every run of the kernel, `make boot` starts them in QEMU, `tools/boot.sh tcg 4` does it without KVM. `make -j3 mistakes` puts the mistakes into the library, `make kernel-mistakes` those into the kernel. `tools/measure.py` takes the times.
 
 GPL-2.0-or-later.
