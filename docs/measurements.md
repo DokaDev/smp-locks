@@ -5,7 +5,7 @@
 Each cell is the median of the boots, in brackets the smallest and the largest if they differ. Numbers without a unit are ns.
 
 - A row runs for 10 ms, those of the two `shared` runs for 500 ms. All CPUs begin together, and what they have done is counted. The first two tables have a fixed number of tries instead, 1000. "One turn" is the time divided by the turns of all CPUs together: with 8 CPUs each one gets a turn eight times as seldom.
-- Waits are measured in a run of their own, because the clock is read twice in each turn. They are counted in classes, 8 for each power of two, and the number is the middle of a class: a difference of one class says nothing. 20 ns of each wait are the clock itself.
+- Waits are measured in a run of their own, because the clock is read twice in each turn. They are counted in classes, 8 for each power of two, and the number is the middle of a class: a difference of one class says nothing. The same holds for the times with interrupts off. 20 ns of each wait are the clock itself.
 - The clock moves in steps of about 10 ns. What was measured one by one is not known more exactly than that.
 - **Short** is one addition. **Long** is about 1 us of multiplications that touch no memory.
 - The order of the locks is drawn anew for each boot.
@@ -88,7 +88,7 @@ Long work inside, short outside, 8 CPUs. More than one turn in 1 us is not possi
 - With short work growing pauses are the fastest with 4 and 8 CPUs, 22 and 36 ns. With 8 come then CLH, MCS and exchange, 58 to 71 ns, whose ranges overlap, then read then exchange, and ticket last. No CPU is left out in this short work: the smallest share in any boot is 40 %.
 - Ticket gets slower with each CPU, 184 ns with 8. The [papers](papers.md#which-lock) give as the reason that all who wait read the same word. In read then exchange they do so too, and it is faster. MCS and CLH stay at 46 to 61 from 2 CPUs on.
 - The three with an order give everyone the same, as long as each CPU has a real one. With short work outside the smallest share is 98 or 99 % in 58 of 60 rows, and 78 in the worst. With 8 CPUs and long work inside single boots took up to 9.7 us for one turn. It would fit a CPU in the queue that was taken away for a moment.
-- With long work outside only, all six are the same: 258 to 263 ns with 4 CPUs, 1 us divided by 4. With 8 it is 134 to 146, 7 to 17 % more than that.
+- With long work outside only, all six are the same: 258 to 263 ns with 4 CPUs, about 1 us divided by 4. With 8 it is 134 to 146, 7 to 17 % more than 1 us divided by 8.
 - With long work on both sides and 8 CPUs one turn takes 1.15 to 1.36 us. The smallest shares are 59 to 76 % without an order, in single boots down to 21, and 91 to 99 % with one.
 
 ## Fewer real CPUs
@@ -124,7 +124,7 @@ Long work inside, short outside, 8 CPUs. More than one turn in 1 us is not possi
 
 - The three without an order take twice as long with short work inside and long work outside, as half of the CPUs explains: as long as 4 CPUs above. With long work inside and short outside they take about twice as long too, and that it does not explain, because only one CPU works at a time there. A holder that is not running would fit, it was not seen. With short work on both sides they take 0.6 to 1.3 times as long, with long work 1.05 to 1.5 times.
 - The three with an order take 13 to 130 times as long, and one of 100 waits is longer than 0.6 to 2 ms. It fits what the [papers](papers.md#the-holder-loses-its-cpu) describe: the lock goes to a CPU that is not running, and all others wait until it is. Seen from inside it was not.
-- Nobody gets an equal share any more, also with an order. With short work the smallest share is 0 to 36 % with growing pauses, 0 to 64 with read then exchange, 13 to 18 with ticket, 4 to 9 with CLH.
+- An order does not give everyone the same any more. With short work the smallest share is 0 to 36 % with growing pauses, 0 to 64 with read then exchange, 13 to 18 with ticket, 4 to 9 with CLH. With long work inside and short outside the locks without an order leave a CPU out less than on 8 real CPUs.
 - The numbers of ticket, MCS and CLH on 4 real CPUs are good for the order of magnitude only.
 
 ## Interrupts off
