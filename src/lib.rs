@@ -13,6 +13,7 @@ pub mod clh;
 pub mod exchange;
 pub mod mcs;
 pub mod memory;
+pub mod order;
 pub mod read_first;
 pub mod ticket;
 
