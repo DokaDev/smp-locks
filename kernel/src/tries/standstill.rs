@@ -5,7 +5,10 @@
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 use two_at_once::exchange::Exchange;
+use two_at_once::mcs::Mcs;
 use two_at_once::memory::Real;
+use two_at_once::read_first::ReadFirst;
+use two_at_once::ticket::Ticket;
 use two_at_once::{Lock, TryLock};
 
 use super::{Apart, LIMIT_US, Tries, counts, first, for_every_lock};
@@ -20,7 +23,11 @@ pub(super) const FIRST_ALONE_US: u64 = 3;
 
 pub fn all(tries: &mut Tries) {
     interrupts_on(tries);
-    for_every_lock!(interrupts_off(tries));
+    for_every_lock!(off_while_waiting(tries));
+    off_while_holding::<Exchange<Real>>(tries, "exchange");
+    off_while_holding::<ReadFirst<Real>>(tries, "read_first");
+    off_while_holding::<Ticket<Real>>(tries, "ticket");
+    off_while_holding::<Mcs<Real>>(tries, "mcs");
     circles(tries);
     holder_ends(tries);
 }
@@ -100,14 +107,48 @@ fn interrupts_on(tries: &mut Tries) {
     }
 }
 
-/// The same with interrupts off from before the lock is asked for until it is given back. They have to
-/// be off while waiting too: in a queue the interrupt would stand behind the code that it cuts off.
-/// Nobody gives up here, so a CPU that waits for itself ends the machine.
-fn interrupts_off<L: Lock<Real>>(tries: &mut Tries, name: &str) {
+/// Off from before the lock is asked for until it is given back. In a queue it has to be like this: an
+/// interrupt would stand behind the code that it cuts off.
+fn off_while_waiting<L: Lock<Real>>(tries: &mut Tries, name: &str) {
+    interrupts_off::<L>(tries, name, "while_waiting", |lock, place| {
+        cpu::interrupts_off();
+        let since = cpu::now();
+        // SAFETY: the place is used by the code alone, and outlives the lock.
+        unsafe { lock.lock(place) };
+        since
+    });
+}
+
+/// Off only while the lock is held. A CPU that does not get it at once lets interrupts in before it asks
+/// again, so it never stands in a queue.
+fn off_while_holding<L: TryLock<Real>>(tries: &mut Tries, name: &str) {
+    interrupts_off::<L>(tries, name, "while_holding", |lock, place| {
+        loop {
+            cpu::interrupts_off();
+            let since = cpu::now();
+            // SAFETY: as above.
+            if unsafe { lock.try_lock(place) } {
+                return since;
+            }
+            cpu::interrupts_on();
+            core::hint::spin_loop();
+        }
+    });
+}
+
+/// The same with interrupts off. `take` comes back with the lock and with the time since when they are
+/// off. Nobody gives up here, so a CPU that waits for itself ends the machine.
+fn interrupts_off<L: Lock<Real>>(
+    tries: &mut Tries,
+    name: &str,
+    off: &str,
+    take: impl Fn(&L, &L::Place) -> u64 + Sync,
+) {
     for count in counts() {
         let lock = Apart(L::NEW);
         // One for the code and one for the interrupt.
         let places = [const { [const { Apart(L::NEW_PLACE) }; 2] }; cpu::MOST];
+        let longest_off = AtomicU64::new(0);
         let [taken, ticks] = [const { AtomicUsize::new(0) }; 2];
         // Written behind the lock, in the interrupt too.
         let behind = Apart(AtomicUsize::new(0));
@@ -126,26 +167,27 @@ fn interrupts_off<L: Lock<Real>>(tries: &mut Tries, name: &str) {
             run::with_ticks(TICK_US, &tick, || {
                 let begin = cpu::now();
                 let mut turns = 0;
+                let mut longest = 0;
                 while cpu::now() - begin < apic::from_us(FOR_US) {
                     turns += 1;
-                    cpu::interrupts_off();
-                    // SAFETY: the place is used here alone, and outlives the lock.
-                    unsafe {
-                        lock.0.lock(&own.0);
-                        add();
-                        work();
-                        lock.0.unlock(&own.0);
-                    }
+                    let since = take(&lock.0, &own.0);
+                    add();
+                    work();
+                    // SAFETY: `take` has taken it with this place.
+                    unsafe { lock.0.unlock(&own.0) };
+                    longest = longest.max(cpu::now() - since);
                     cpu::interrupts_on();
                 }
+                longest_off.fetch_max(longest, Relaxed);
                 taken.fetch_add(turns, Relaxed);
             });
         });
         let [taken, ticks, behind] = [taken, ticks, behind.0].map(AtomicUsize::into_inner);
         let lost = (taken + ticks).abs_diff(behind);
         print!(
-            "INTERRUPT lock={name} interrupts=off cpus={count} taken={taken} ticks={ticks} \
-             lost={lost}"
+            "INTERRUPT lock={name} interrupts=off_{off} cpus={count} taken={taken} ticks={ticks} \
+             lost={lost} longest_off_us={}",
+            apic::to_us(longest_off.into_inner())
         );
         tries.ends(ticks > 0 && lost == 0);
     }
