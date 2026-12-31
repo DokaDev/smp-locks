@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Tables over the measurements of several boots.
 
-    for boot in 1 2 3; do tools/boot.sh kvm 8 measure > build/$boot.log; done
-    tools/join.py build/1.log build/2.log build/3.log
+    tools/join.py build/measure/measure-*.log
+
+tools/measure.py makes the logs and calls this.
 
 Each cell is the middle one of the boots, and in brackets the smallest and the largest. Times are in ns. `least` and
 `most` are what the slowest and the fastest CPU have done, in percent of an equal share. Exit status 1 if a boot did
@@ -34,7 +35,7 @@ def cell(numbers):
     return middle if low == high else f"{middle} ({low} to {high})"
 
 
-def read(log, rows, clocks, orders):
+def read(log, rows, clocks, orders, server):
     """Adds what is in the log. Returns what is wrong with it."""
     with open(log, errors="replace") as file:
         lines = file.read().splitlines()
@@ -50,6 +51,11 @@ def read(log, rows, clocks, orders):
             clocks.append(int(fields(line)["largest_difference"]))
         elif line.startswith("MEASURE "):
             orders.append(fields(line)["order"].strip(",").split(","))
+        elif line.startswith("SERVER "):
+            for key, value in fields(line).items():
+                server.setdefault(key, []).append(float(value))
+        elif line.startswith("LEFT_OUT "):
+            server.setdefault("left_out", []).append(int(line.split()[1]))
         elif line.startswith("MEASURE_END "):
             end = fields(line)
         elif line.startswith("FAILED"):
@@ -71,10 +77,13 @@ def print_table(titles, lines):
 def main(logs):
     if not logs:
         sys.exit(__doc__)
-    rows, clocks, orders, wrong = {}, [], [], []
+    rows, clocks, orders, server, wrong = {}, [], [], {}, []
     for log in logs:
-        wrong += read(log, rows, clocks, orders)
+        wrong += read(log, rows, clocks, orders, server)
     print(f"{len(logs)} boots\n")
+    if server:
+        print(f"Left out because of stolen time: {sum(server.pop('left_out', []))} boots. "
+              + ", ".join(f"{key} {cell(values)}" for key, values in server.items()) + "\n")
     if clocks:
         print(f"Largest difference between two clocks, in steps: {cell(clocks)}\n")
     if orders:

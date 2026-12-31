@@ -4,7 +4,7 @@
 #   tools/boot.sh [kvm|tcg] [CPUs] [run]
 # A run is a feature of kernel/Cargo.toml. Without one the kernel makes all tries of docs/plan.md.
 #     wake            only wakes the CPUs, and each says what it is
-#     measure         takes the times of docs/plan.md instead, see tools/join.py
+#     measure         takes the times of docs/plan.md instead, see tools/measure.py
 #     measure-shared  only those of the locks with all CPUs, for BOOT_REAL_CPUS
 #     page-fault      the last CPU ends in the report of a page fault
 #     overflow        the stack of the last CPU runs over its end: a double fault, and the report names the stack
