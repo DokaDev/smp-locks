@@ -241,10 +241,17 @@ fn in_interrupts<const ROOM: usize>(tries: &mut Tries, map: &MemoryMap, name: &s
             // SAFETY: as above.
             unsafe { stock.give(&common, page) };
         };
+        // The interrupt takes a page and gives it back the next time. If it gave it back at once, the stock
+        // would be as before, and the code that it cuts off would not notice. The page, plus 1.
+        let kept = AtomicUsize::new(0);
         let tick = || {
             ticks.fetch_add(1, Relaxed);
-            if let Some(page) = take() {
-                give(page);
+            match kept.load(Relaxed) {
+                0 => kept.store(take().map_or(0, |page| page + 1), Relaxed),
+                page => {
+                    give(page - 1);
+                    kept.store(0, Relaxed);
+                }
             }
         };
         run::with_ticks(TICK_US, &tick, || {
@@ -264,6 +271,9 @@ fn in_interrupts<const ROOM: usize>(tries: &mut Tries, map: &MemoryMap, name: &s
                 }
             }
         });
+        if let Some(page) = kept.load(Relaxed).checked_sub(1) {
+            give(page);
+        }
         // SAFETY: only this CPU uses the stock, and the timer has stopped.
         unsafe { stock.empty(&common) };
     });
