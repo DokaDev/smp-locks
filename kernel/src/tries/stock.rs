@@ -8,6 +8,7 @@ use core::sync::atomic::{
     Ordering::{AcqRel, Relaxed},
 };
 
+use two_at_once::Lock;
 use two_at_once::exchange::Exchange;
 use two_at_once::memory::Real;
 use two_at_once::stock::{Common, Stock};
@@ -17,17 +18,17 @@ use which_page_next::{PageAllocator, PageRange};
 
 use super::pages::{Access, Locked, POOL, Shared, map_of_pool, with};
 use super::{Apart, LIMIT_US, Tries, counts, first};
-use crate::cpu::MOST;
-use crate::{memory, run};
+use crate::cpu::{self, MOST};
+use crate::{apic, memory, run};
 
 /// Pages that go between a stock and the allocator at once.
-const MOVED: usize = 16;
+pub const MOVED: usize = 16;
 
 type Stocks<const ROOM: usize> = [Apart<Stock<Real, ROOM, MOVED>>; MOST];
 
 /// The allocator behind its lock, for all CPUs.
-struct All {
-    access: Locked<Exchange<Real>>,
+pub struct All<L: Lock<Real>> {
+    access: Locked<L>,
     shared: Shared,
     first_page: u64,
     /// How often the lock was taken.
@@ -36,9 +37,9 @@ struct All {
 }
 
 /// The same for the CPU with this place.
-struct Behind<'a>(&'a All, usize);
+pub struct Behind<'a, L: Lock<Real>>(pub &'a All<L>, pub usize);
 
-impl Common for Behind<'_> {
+impl<L: Lock<Real>> Common for Behind<'_, L> {
     fn take(&self, count: usize, mut keep: impl FnMut(usize)) {
         let Behind(all, place) = self;
         all.visits.fetch_add(1, Relaxed);
@@ -69,8 +70,8 @@ impl Common for Behind<'_> {
     }
 }
 
-impl All {
-    fn new(map: &MemoryMap) -> Self {
+impl<L: Lock<Real>> All<L> {
+    pub fn new(map: &MemoryMap) -> Self {
         let (first_page, bytes) = map_of_pool(map);
         let pool = MemoryMap::from_bytes(&bytes, 24).expect("a map with two entries");
         // SAFETY: the pool is free memory in the direct map, and no other try uses it meanwhile.
@@ -85,7 +86,7 @@ impl All {
     }
 
     /// Whether every page is back, and none was ever refused.
-    fn is_whole(&self) -> bool {
+    pub fn is_whole(&self) -> bool {
         let free = with(&self.access, &self.shared, 0, |buddy| buddy.free_pages());
         free == Some(POOL as u64) && self.refused.load(Relaxed) == 0
     }
@@ -100,6 +101,7 @@ fn with_room<const ROOM: usize>(tries: &mut Tries, map: &MemoryMap, name: &str) 
     at_the_limit::<ROOM>(tries, map, name);
     for count in counts() {
         take_and_give::<ROOM>(tries, map, name, count);
+        in_interrupts::<ROOM>(tries, map, name, count);
         if count > 1 {
             left_in_stocks::<ROOM>(tries, map, name, count);
         }
@@ -110,7 +112,7 @@ fn with_room<const ROOM: usize>(tries: &mut Tries, map: &MemoryMap, name: &str) 
 fn at_the_limit<const ROOM: usize>(tries: &mut Tries, map: &MemoryMap, name: &str) {
     const TURNS: u64 = 1_000;
 
-    let all = All::new(map);
+    let all = All::<Exchange<Real>>::new(map);
     let stock = Stock::<Real, ROOM, MOVED>::NEW;
     let visits = AtomicU64::new(0);
     run::on(&[0], "stock", LIMIT_US, &|place| {
@@ -154,7 +156,7 @@ fn take_and_give<const ROOM: usize>(tries: &mut Tries, map: &MemoryMap, name: &s
     /// 1 to so many pages in each turn.
     const HELD: usize = 32;
 
-    let all = All::new(map);
+    let all = All::<Exchange<Real>>::new(map);
     let stocks: Stocks<ROOM> = [const { Apart(Stock::NEW) }; MOST];
     static HOLDERS: [AtomicU8; POOL] = [const { AtomicU8::new(0) }; POOL];
     HOLDERS.iter().for_each(|holder| holder.store(0, Relaxed));
@@ -201,9 +203,75 @@ fn take_and_give<const ROOM: usize>(tries: &mut Tries, map: &MemoryMap, name: &s
     tries.ends(all.is_whole() && twice == 0 && none == 0);
 }
 
+/// The timer of each CPU takes a page from the stock of the code that it cuts off, and gives it back.
+/// Interrupts are off during each request of the code, from before it looks into the stock.
+fn in_interrupts<const ROOM: usize>(tries: &mut Tries, map: &MemoryMap, name: &str, count: usize) {
+    const FOR_US: u64 = 20_000;
+    const TICK_US: u64 = 20;
+    /// Pages that the code holds, so that stocks run empty and over.
+    const HELD: usize = 24;
+
+    let all = All::<Exchange<Real>>::new(map);
+    let stocks: Stocks<ROOM> = [const { Apart(Stock::NEW) }; MOST];
+    static HOLDERS: [AtomicU8; POOL] = [const { AtomicU8::new(0) }; POOL];
+    HOLDERS.iter().for_each(|holder| holder.store(0, Relaxed));
+    let [turns, ticks, wrong] = [const { AtomicU64::new(0) }; 3];
+
+    run::on(first(count), "stock", LIMIT_US, &|place| {
+        let common = Behind(&all, place);
+        let stock = &stocks[place].0;
+        // Both only with interrupts off. A page that there is not, or that somebody has, is wrong.
+        let take = || {
+            // SAFETY: only this CPU uses the stock, and it is not cut off meanwhile.
+            let page = unsafe { stock.take(&common) };
+            let others =
+                page.map(|page| HOLDERS[page - all.first_page as usize].fetch_add(1, AcqRel));
+            wrong.fetch_add(u64::from(others != Some(0)), Relaxed);
+            page
+        };
+        let give = |page: usize| {
+            HOLDERS[page - all.first_page as usize].fetch_sub(1, AcqRel);
+            // SAFETY: as above.
+            unsafe { stock.give(&common, page) };
+        };
+        let tick = || {
+            ticks.fetch_add(1, Relaxed);
+            if let Some(page) = take() {
+                give(page);
+            }
+        };
+        run::with_ticks(TICK_US, &tick, || {
+            let begin = cpu::now();
+            while cpu::now() - begin < apic::from_us(FOR_US) {
+                turns.fetch_add(1, Relaxed);
+                let mut held = [None; HELD];
+                for entry in &mut held {
+                    cpu::interrupts_off();
+                    *entry = take();
+                    cpu::interrupts_on();
+                }
+                for page in held.into_iter().flatten() {
+                    cpu::interrupts_off();
+                    give(page);
+                    cpu::interrupts_on();
+                }
+            }
+        });
+        // SAFETY: only this CPU uses the stock, and the timer has stopped.
+        unsafe { stock.empty(&common) };
+    });
+
+    let [turns, ticks, wrong] = [turns, ticks, wrong].map(AtomicU64::into_inner);
+    print!(
+        "STOCK_INTERRUPT stacks={name} cpus={count} taken={} ticks={ticks} wrong={wrong}",
+        turns * HELD as u64
+    );
+    tries.ends(all.is_whole() && ticks > 0 && wrong == 0);
+}
+
 /// The first CPU takes pages until it gets none, while the stocks of all others are full.
 fn left_in_stocks<const ROOM: usize>(tries: &mut Tries, map: &MemoryMap, name: &str, count: usize) {
-    let all = All::new(map);
+    let all = All::<Exchange<Real>>::new(map);
     let stocks: Stocks<ROOM> = [const { Apart(Stock::NEW) }; MOST];
     let others = &first(count)[1..];
     run::on(others, "stock", LIMIT_US, &|place| {
