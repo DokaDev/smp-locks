@@ -233,6 +233,13 @@ pub fn now() -> u64 {
     unsafe { _rdtsc() }
 }
 
+/// The time after everything that comes before this in the program. `now` alone may be read earlier.
+pub fn now_after() -> u64 {
+    // SAFETY: every x86_64 CPU has the instruction, and it only waits.
+    unsafe { asm!("lfence", options(nostack, preserves_flags)) };
+    now()
+}
+
 /// Whether QEMU runs without KVM, so that the CPU is a program.
 pub fn is_emulated() -> bool {
     /// This is a virtual machine, and the leaf below names it.

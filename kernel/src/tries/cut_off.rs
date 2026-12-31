@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One CPU is cut off by its timer and stays away for a while, as if the machine underneath had given
-//! its time to somebody else: while it holds the lock, or while it waits for it. How often do the others
-//! get the lock meanwhile?
+//! its time to somebody else: never, only while it waits for the lock, or only while it holds it. How
+//! often do the others get the lock meanwhile, and how long does one of them wait at most?
 
 use core::sync::atomic::{
     AtomicU64, AtomicUsize,
@@ -15,31 +15,29 @@ use super::{Apart, LIMIT_US, Tries, first, for_every_lock};
 use crate::cpu::{self, MOST};
 use crate::{apic, run, wake};
 
-/// Where the CPU is that is cut off.
-const OUTSIDE: usize = 0;
+/// Where a CPU is cut off. It is always at one of the last three.
+const NEVER: usize = 0;
 const WAITS: usize = 1;
 const HOLDS: usize = 2;
+const OUTSIDE: usize = 3;
 
-const AWAY_US: u64 = 200;
+const AWAY_US: u64 = 300;
 
 pub fn all(tries: &mut Tries) {
-    if wake::there() < 3 {
-        return;
+    if wake::there() >= 3 {
+        for_every_lock!(all_places(tries));
     }
-    for_every_lock!(cut_off(tries));
 }
 
-/// Absences in one place, and what the others did in them.
-struct Absences {
-    number: AtomicU64,
-    /// Those in which each of the others got the lock once at most: from then on all have waited.
-    others_waited: AtomicU64,
-    taken: AtomicU64,
+fn all_places<L: Lock<Real>>(tries: &mut Tries, name: &str) {
+    for (at, called) in [(NEVER, "never"), (WAITS, "waits"), (HOLDS, "holds")] {
+        cut_off::<L>(tries, name, at, called);
+    }
 }
 
-fn cut_off<L: Lock<Real>>(tries: &mut Tries, name: &str) {
+fn cut_off<L: Lock<Real>>(tries: &mut Tries, name: &str, at: usize, called: &str) {
     const FOR_US: u64 = 50_000;
-    const TICK_US: u64 = 300;
+    const TICK_US: u64 = 200;
 
     let count = wake::there().min(4);
     let lock = Apart(L::NEW);
@@ -47,24 +45,21 @@ fn cut_off<L: Lock<Real>>(tries: &mut Tries, name: &str) {
     // Written behind the lock.
     let taken = Apart(AtomicU64::new(0));
     let is = Apart(AtomicUsize::new(OUTSIDE));
-    let absences = [const {
-        Absences {
-            number: AtomicU64::new(0),
-            others_waited: AtomicU64::new(0),
-            taken: AtomicU64::new(0),
-        }
-    }; 3];
+    let [absences, others_waited, taken_meanwhile, longest_wait] = [const { AtomicU64::new(0) }; 4];
 
     run::on(first(count), "cut_off", LIMIT_US, &|place| {
         let is_cut_off = place == count - 1;
         let turns = || {
             let begin = cpu::now();
+            let mut longest = 0;
             while cpu::now() - begin < apic::from_us(FOR_US) {
                 if is_cut_off {
                     is.0.store(WAITS, Relaxed);
                 }
+                let asked = cpu::now();
                 // SAFETY: each CPU has a place of its own, that outlives the lock.
                 unsafe { lock.0.lock(&places[place].0) };
+                longest = longest.max(cpu::now() - asked);
                 if is_cut_off {
                     is.0.store(HOLDS, Relaxed);
                 }
@@ -78,39 +73,48 @@ fn cut_off<L: Lock<Real>>(tries: &mut Tries, name: &str) {
                 unsafe { lock.0.unlock(&places[place].0) };
                 work();
             }
+            if !is_cut_off {
+                longest_wait.fetch_max(longest, Relaxed);
+            }
         };
         if !is_cut_off {
             return turns();
         }
         let away = || {
-            let absences = &absences[is.0.load(Relaxed)];
+            if is.0.load(Relaxed) != at {
+                return;
+            }
             let before = taken.0.load(Acquire);
             let begin = cpu::now();
             while cpu::now() - begin < apic::from_us(AWAY_US) {
                 core::hint::spin_loop();
             }
             let meanwhile = taken.0.load(Acquire) - before;
-            absences.number.fetch_add(1, Relaxed);
-            absences.taken.fetch_add(meanwhile, Relaxed);
+            absences.fetch_add(1, Relaxed);
+            taken_meanwhile.fetch_add(meanwhile, Relaxed);
+            // Each of them got it once at most, and from then on all have waited.
             let waited = meanwhile < count as u64;
-            absences.others_waited.fetch_add(u64::from(waited), Relaxed);
+            others_waited.fetch_add(u64::from(waited), Relaxed);
         };
         run::with_ticks(TICK_US, &away, turns);
     });
 
-    print!("CUT_OFF lock={name} cpus={count} away_us={AWAY_US}");
-    let absences = absences.map(|absences| {
-        [absences.number, absences.others_waited, absences.taken].map(AtomicU64::into_inner)
-    });
-    for (at, [number, waited, taken]) in ["outside", "waits", "holds"].iter().zip(absences) {
-        print!(" {at}={number} others_waited={waited} taken_meanwhile={taken}");
-    }
-    // With the lock in its hands nobody else gets it, whatever the lock. While it waits that is so only
-    // if the lock goes round in the order of arrival. It counts as waiting a little before it has come.
+    let [absences, others_waited, taken_meanwhile, longest_wait] =
+        [absences, others_waited, taken_meanwhile, longest_wait].map(AtomicU64::into_inner);
+    print!(
+        "CUT_OFF lock={name} at={called} cpus={count} away_us={AWAY_US} absences={absences} \
+         others_waited={others_waited} taken_meanwhile={taken_meanwhile} \
+         longest_wait_of_others_us={}",
+        apic::to_us(longest_wait)
+    );
+    // While it waits all others are held up only if the lock goes round in the order of arrival. It
+    // counts as waiting a little before it has come.
     let in_order = matches!(name, "ticket" | "mcs" | "clh");
-    let [_, [waits, others_waited, _], [holds, _, taken]] = absences;
-    let as_said = (others_waited * 2 > waits) == in_order;
-    tries.ends(holds > 0 && taken == 0 && waits > 0 && as_said);
+    tries.ends(match at {
+        NEVER => absences == 0,
+        HOLDS => absences > 0 && taken_meanwhile == 0,
+        _ => absences > 0 && (others_waited * 2 > absences) == in_order,
+    });
 }
 
 /// Less than a microsecond.

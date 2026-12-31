@@ -15,11 +15,11 @@ use which_page_next::buddy::Buddy;
 use which_page_next::memory_map::MemoryMap;
 
 use super::{Apart, LIMIT_US, Tries, counts, first, for_every_lock};
-use crate::apic;
 use crate::catch::{Caught, catch};
 use crate::cpu::{self, MOST};
 use crate::memory::{self, PAGE};
 use crate::run::{self, Meeting};
+use crate::{apic, wake};
 
 /// The allocator says that only one CPU at a time may have it. Here all have it.
 struct Shared(UnsafeCell<Option<Buddy>>);
@@ -143,6 +143,7 @@ fn try_all<A: Access>(tries: &mut Tries, map: &MemoryMap, name: &str, rounds: us
     static HOLDERS: [AtomicU8; POOL] = [const { AtomicU8::new(0) }; POOL];
     let shared = Shared(UnsafeCell::new(None));
 
+    let mut twice_in_all = 0;
     for count in counts() {
         // Alone nothing ends a round early.
         let rounds = if count == 1 { 20 } else { rounds };
@@ -202,11 +203,18 @@ fn try_all<A: Access>(tries: &mut Tries, map: &MemoryMap, name: &str, rounds: us
              exceptions={exceptions} not_all_back={not_all_back}",
             handed_out.into_inner()
         );
-        tries.ends(if A::LOCKED || count == 1 {
+        let alone = A::LOCKED || count == 1;
+        tries.ends(if alone {
             wrong == 0 && not_all_back == 0
         } else {
-            twice > 0
+            wrong > 0
         });
+        twice_in_all += twice;
+    }
+    // With many CPUs the allocator nearly always notices first, so a single number of CPUs says little.
+    if !A::LOCKED && wake::there() > 1 {
+        print!("PAGES lock={name} twice_in_all={twice_in_all}");
+        tries.ends(twice_in_all > 0);
     }
 }
 

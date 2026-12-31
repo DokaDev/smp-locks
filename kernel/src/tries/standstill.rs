@@ -8,14 +8,15 @@ use two_at_once::exchange::Exchange;
 use two_at_once::memory::Real;
 use two_at_once::{Lock, TryLock};
 
-use super::{Apart, LIMIT_US, Tries, counts, first};
+use super::{Apart, LIMIT_US, Tries, counts, first, for_every_lock};
 use crate::run::{self, Meeting};
 use crate::{apic, cpu};
 
 type AnyLock = Exchange<Real>;
 
 pub fn all(tries: &mut Tries) {
-    interrupts(tries);
+    interrupts_on(tries);
+    for_every_lock!(interrupts_off(tries));
     circles(tries);
     holder_ends(tries);
 }
@@ -43,67 +44,115 @@ fn work() {
     }
 }
 
-/// The timer of each CPU wants the lock that the code it cuts off takes again and again.
-fn interrupts(tries: &mut Tries) {
-    /// A number of turns would take very long: whoever waits for itself holds up all others.
-    const FOR_US: u64 = 50_000;
-    const TICK_US: u64 = 50;
+/// A number of turns would take very long: whoever waits for itself holds up all others.
+const FOR_US: u64 = 50_000;
+const TICK_US: u64 = 50;
+
+/// The timer of each CPU wants the lock that the code it cuts off takes again and again, with
+/// interrupts on.
+fn interrupts_on(tries: &mut Tries) {
     const GIVE_UP_US: u64 = 200;
 
-    for (name, off_while_holding) in [("on", false), ("off_while_holding", true)] {
-        for count in counts() {
-            let lock = Apart(AnyLock::NEW);
-            let [taken, ticks, stuck] = [const { AtomicUsize::new(0) }; 3];
-            // Number of the CPU that holds it outside of an interrupt, plus 1.
-            let holder = Apart(AtomicUsize::new(0));
-            run::on(first(count), "interrupts", LIMIT_US, &|place| {
-                let tick = || {
-                    ticks.fetch_add(1, Relaxed);
-                    // Nobody but this CPU writes its number, so this cannot change meanwhile.
-                    if holder.0.load(Relaxed) == place + 1 {
-                        let got_it = lock_within(&lock.0, GIVE_UP_US);
-                        assert!(!got_it, "two hold the lock");
-                        stuck.fetch_add(1, Relaxed);
-                    } else if lock_within(&lock.0, GIVE_UP_US) {
-                        // SAFETY: taken just before.
-                        unsafe { lock.0.unlock(&()) };
-                    }
-                };
-                run::with_ticks(TICK_US, &tick, || {
-                    let begin = cpu::now();
-                    let mut turns = 0;
-                    while cpu::now() - begin < apic::from_us(FOR_US) {
-                        turns += 1;
-                        if off_while_holding {
-                            cpu::interrupts_off();
-                        }
-                        // SAFETY: this lock needs no place, and is given back below.
-                        unsafe { lock.0.lock(&()) };
-                        holder.0.store(place + 1, Relaxed);
-                        work();
-                        holder.0.store(0, Relaxed);
-                        // SAFETY: taken above.
-                        unsafe { lock.0.unlock(&()) };
-                        if off_while_holding {
-                            cpu::interrupts_on();
-                        }
-                    }
-                    taken.fetch_add(turns, Relaxed);
-                });
+    for count in counts() {
+        let lock = Apart(AnyLock::NEW);
+        let [taken, ticks, stuck] = [const { AtomicUsize::new(0) }; 3];
+        // Number of the CPU that holds it outside of an interrupt, plus 1.
+        let holder = Apart(AtomicUsize::new(0));
+        run::on(first(count), "interrupts_on", LIMIT_US, &|place| {
+            let tick = || {
+                ticks.fetch_add(1, Relaxed);
+                // Nobody but this CPU writes its number, so this cannot change meanwhile.
+                if holder.0.load(Relaxed) == place + 1 {
+                    let got_it = lock_within(&lock.0, GIVE_UP_US);
+                    assert!(!got_it, "two hold the lock");
+                    stuck.fetch_add(1, Relaxed);
+                } else if lock_within(&lock.0, GIVE_UP_US) {
+                    // SAFETY: taken just before.
+                    unsafe { lock.0.unlock(&()) };
+                }
+            };
+            run::with_ticks(TICK_US, &tick, || {
+                let begin = cpu::now();
+                let mut turns = 0;
+                while cpu::now() - begin < apic::from_us(FOR_US) {
+                    turns += 1;
+                    // SAFETY: this lock needs no place, and is given back below.
+                    unsafe { lock.0.lock(&()) };
+                    holder.0.store(place + 1, Relaxed);
+                    work();
+                    holder.0.store(0, Relaxed);
+                    // SAFETY: taken above.
+                    unsafe { lock.0.unlock(&()) };
+                }
+                taken.fetch_add(turns, Relaxed);
             });
-            let [taken, ticks, stuck] = [taken, ticks, stuck].map(AtomicUsize::into_inner);
-            print!(
-                "INTERRUPT interrupts={name} cpus={count} taken={taken} ticks={ticks} \
-                 waits_for_itself={stuck}"
-            );
-            tries.ends(ticks > 0 && (stuck > 0) != off_while_holding);
-        }
+        });
+        let [taken, ticks, stuck] = [taken, ticks, stuck].map(AtomicUsize::into_inner);
+        print!(
+            "INTERRUPT lock=exchange interrupts=on cpus={count} taken={taken} ticks={ticks} \
+             waits_for_itself={stuck}"
+        );
+        tries.ends(stuck > 0);
+    }
+}
+
+/// The same with interrupts off from before the lock is asked for until it is given back. They have to
+/// be off while waiting too: in a queue the interrupt would stand behind the code that it cuts off.
+/// Nobody gives up here, so a CPU that waits for itself ends the machine.
+fn interrupts_off<L: Lock<Real>>(tries: &mut Tries, name: &str) {
+    for count in counts() {
+        let lock = Apart(L::NEW);
+        // One for the code and one for the interrupt.
+        let places = [const { [const { Apart(L::NEW_PLACE) }; 2] }; cpu::MOST];
+        let [taken, ticks] = [const { AtomicUsize::new(0) }; 2];
+        // Written behind the lock, in the interrupt too.
+        let behind = Apart(AtomicUsize::new(0));
+        let add = || behind.0.store(behind.0.load(Relaxed) + 1, Relaxed);
+        run::on(first(count), "interrupts_off", LIMIT_US, &|place| {
+            let [own, of_interrupt] = &places[place];
+            let tick = || {
+                ticks.fetch_add(1, Relaxed);
+                // SAFETY: the place is used by the interrupt alone, which is not cut off itself.
+                unsafe {
+                    lock.0.lock(&of_interrupt.0);
+                    add();
+                    lock.0.unlock(&of_interrupt.0);
+                }
+            };
+            run::with_ticks(TICK_US, &tick, || {
+                let begin = cpu::now();
+                let mut turns = 0;
+                while cpu::now() - begin < apic::from_us(FOR_US) {
+                    turns += 1;
+                    cpu::interrupts_off();
+                    // SAFETY: the place is used here alone, and outlives the lock.
+                    unsafe {
+                        lock.0.lock(&own.0);
+                        add();
+                        work();
+                        lock.0.unlock(&own.0);
+                    }
+                    cpu::interrupts_on();
+                }
+                taken.fetch_add(turns, Relaxed);
+            });
+        });
+        let [taken, ticks, behind] = [taken, ticks, behind.0].map(AtomicUsize::into_inner);
+        let lost = (taken + ticks).abs_diff(behind);
+        print!(
+            "INTERRUPT lock={name} interrupts=off cpus={count} taken={taken} ticks={ticks} \
+             lost={lost}"
+        );
+        tries.ends(ticks > 0 && lost == 0);
     }
 }
 
 /// Each CPU takes the lock with its own number, then the next one. The last one's next is the first.
 fn circles(tries: &mut Tries) {
     const ROUNDS: usize = 200;
+    /// How long a CPU has its first lock before it asks for the second. The clocks by which they begin
+    /// can be half a microsecond apart: with less than that one is done before the others begin.
+    const FIRST_ALONE_US: u64 = 3;
 
     // In one order nobody has to give up. The time there is for a CPU that the machine underneath has
     // taken away for a while.
@@ -126,7 +175,10 @@ fn circles(tries: &mut Tries) {
                     while cpu::now() < begin {}
                     // SAFETY: this lock needs no place, and both are given back below.
                     unsafe { locks[one].0.lock(&()) };
-                    work();
+                    let second = cpu::now() + apic::from_us(FIRST_ALONE_US);
+                    while cpu::now() < second {
+                        core::hint::spin_loop();
+                    }
                     if lock_within(&locks[other].0, give_up_us) {
                         // SAFETY: taken just before.
                         unsafe { locks[other].0.unlock(&()) };
