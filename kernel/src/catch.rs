@@ -48,6 +48,21 @@ pub fn catch<T: Copy, F: FnOnce() -> T>(task: F) -> Result<T, Caught> {
     }
 }
 
+/// From the stack pointer in `way_back` on: what `enter` has put there, and back to its caller with RAX.
+macro_rules! leave {
+    () => {
+        "pop rdx
+        mov qword ptr [rdx], 0
+        pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop rbp
+        pop rbx
+        ret"
+    };
+}
+
 /// Calls `run(call)` and returns 0, or a number of `Caught` if `go_back_if_wanted` has led here.
 #[unsafe(naked)]
 unsafe extern "C" fn enter(call: *mut (), run: *const (), way_back: &AtomicU64) -> u64 {
@@ -63,27 +78,14 @@ unsafe extern "C" fn enter(call: *mut (), run: *const (), way_back: &AtomicU64) 
         "mov [rdx], rsp",
         "call rsi",
         "xor eax, eax",
-        "2:",
-        "pop rdx",
-        "mov qword ptr [rdx], 0",
-        "pop r15",
-        "pop r14",
-        "pop r13",
-        "pop r12",
-        "pop rbp",
-        "pop rbx",
-        "ret",
-        // From here with the old stack pointer.
-        ".global caught",
-        "caught:",
-        "mov rsp, rdi",
-        "mov rax, rsi",
-        "jmp 2b",
+        leave!(),
     )
 }
 
-unsafe extern "C" {
-    fn caught(stack: u64, how: u64) -> !;
+/// Leaves `enter` in place of the task that it has called.
+#[unsafe(naked)]
+unsafe extern "C" fn leave_with(how: u64, stack: u64) -> ! {
+    naked_asm!("mov rsp, rsi", "mov rax, rdi", leave!())
 }
 
 /// Called by a panic, or by an exception on the stack of what it has cut off. Returns if nobody waits
@@ -101,5 +103,5 @@ pub fn go_back_if_wanted(how: Caught, interrupts_on: bool) {
         cpu::interrupts_on();
     }
     // SAFETY: `enter` has put it there, and has not come to its end since.
-    unsafe { caught(stack, how as u64) }
+    unsafe { leave_with(how as u64, stack) }
 }
