@@ -38,25 +38,26 @@ What is to be tried and how: [plan.md](docs/plan.md).
 
 The same source of the locks and structures runs in the kernel and in an ordinary program that goes through all orders of steps: [all-orders.md](docs/all-orders.md). With 2 to 4 CPUs, depending on the case, and a few rounds the locks and structures are right in all of them. 114 mistakes were put into the library, one at a time: 100 were noticed, the other 14 change nothing for the caller. 4 of the 100 cannot be seen on x86 as long as the compiler leaves the order alone.
 
-In the kernel, with KVM. Ranges are over the boots made while it was written, 24 with 2 or more CPUs, 9 of them with 8:
+In the kernel at commit 23bbb87, with KVM: 13 boots, 4 each with 2, 4 and 8 CPUs and one with 3. A boot with 8 also makes the tries for fewer.
 
 | Without an agreement | What came out |
 |---|---|
-| each CPU reads a number, adds 1, writes it back | 39 to 50 % of the additions lost with 2 CPUs, 79 to 83 % with 8 |
-| the same as one instruction, without `lock` | 24 to 49 % and 65 to 82 % |
-| each of two CPUs writes a word and then reads that of the other | both read the old one in 0.4 to 17 % of the rounds. With a fence or an exchange never |
-| two locks, taken in different orders | 2 to 4 CPUs stood still in 187 to 200 of 200 rounds, 8 CPUs in 4 to 200. Whoever got no lock for 0.1 ms gave up |
-| an interrupt takes the lock that the code below it holds | it waits for itself, with one CPU in nearly every tick |
-| a free list that compares only the address | wrong in 17 to 20 of 20 rounds, a thing is handed out twice or is lost |
-| four words are exchanged, and the old ones used again at once | 0.1 to 31 % of the reads got a mixture |
-| the page allocator without a lock, without KVM | wrong in each of 4000 rounds. The allocator itself noticed 88 % or more of them |
+| each CPU reads a number, adds 1, writes it back | 39 to 51 % of the additions lost with 2 CPUs, 80 to 82 % with 8 |
+| the same as one instruction, without `lock` | 32 to 49 % and 71 to 82 % |
+| each of two CPUs writes a word and then reads that of the other | both read the old one in 30 to 42 % of the rounds. With a fence or an exchange never |
+| two locks, taken in different orders | they stood still in 198 to 200 of 200 rounds. Whoever got no lock for 0.1 ms gave up |
+| an interrupt takes the lock that the code below it holds | it waits for itself, with one CPU in 95 to 97 % of the ticks |
+| a free list that compares only the address | wrong in 19 or 20 of 20 rounds, a thing is handed out twice or is lost |
+| four words are exchanged, and the old ones used again at once | 0.2 to 43 % of the reads got a mixture |
+| the page allocator without a lock, in 7 other boots without KVM | wrong in each of 4000 rounds. The allocator itself noticed 88 % or more of them |
 
 With an agreement each of these was right in every boot, with 1, 2, 3, 4 and 8 CPUs.
 
-- One CPU is stopped for 0.3 ms while it **waits**. With ticket, MCS and CLH the others had to wait for it in 94 to 100 % of the cases, with the three locks without an order in 0 to 17 %. If it is stopped while it **holds** the lock, everybody waits with any lock.
+- One CPU is stopped for 0.3 ms while it **waits**. With ticket, MCS and CLH the others had to wait for it in 94 to 100 % of the cases, with the three locks without an order in 1 to 20 %. If it is stopped while it **holds** the lock, everybody waits with any lock.
 - Two locks in different orders are noticed before anybody stands still, if each lock is a step in a graph and a circle is looked for: 200 of 200 rounds, and never without a circle. It also notices if the two orders come one after the other and nobody would have stood still.
 - With 8 CPUs a stock of pages for each CPU with one stack still goes to the lock 16,016 times in 527,974 requests, with two stacks 24 times. A CPU that takes and gives two in turn at the edge goes there in half of its requests with one stack, never with two.
 - What lies in a stock is missing for the others: with 8 CPUs one of them got 912 of 1024 pages with one stack and 800 with two, until the other stocks were emptied.
+- Tries in which CPUs have to meet need clocks that agree. Here they differ by some hundred steps, once by 23,200. With one clock moved by that much on purpose, the tries for the order of writes and reads all ended as expected, although nearly no round had met: both read the old word once in 51,200 rounds. Now the clocks are compared before and after each 1024 rounds, and rounds in which one moved do not count. Before that the 30 to 42 % above were 0.4 to 17 %.
 - With 9 CPUs, without KVM, all reports of a fault were lost at first. The message that stops the others also went to a CPU that had no exception table yet.
 
 ## Measurements
@@ -86,9 +87,9 @@ KVM on an AMD CPU, 8 CPUs of a virtual machine that runs in another one. Medians
 
 Conclusion for a kernel that may run in a virtual machine:
 
-- Growing pauses, with little work behind the lock. If the real CPUs are fewer, ticket takes about 380 times as long as it does, MCS 240 times, CLH 140 times.
+- Growing pauses, with little work behind the lock. With 4 real CPUs for 8 the three with an order take more than 100 times as long as it does if the work is short, and 7 to 38 times if it is long.
 - It does not protect a CPU from being left out. With 8 real CPUs and short work nobody was, with 4 real ones the smallest share was 0 to 36 % in half a second.
-- Where all CPUs want the same thing often, a part for each of them. With 8 real CPUs that saves more than the choice of the lock: 31 to 51 times for a page and a counter, against 5 times between the slowest and the fastest lock. With fewer real CPUs it was not measured.
+- Where all CPUs want the same thing often, a part for each of them. With 8 real CPUs that made a counter 51 times faster and one page at a time 31 times, against 5 times between the slowest and the fastest lock. For 24 pages at a time one stack is not enough, it made them 3 times faster. With fewer real CPUs it was not measured.
 
 ## Open
 
