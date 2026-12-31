@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Which instructions the operations of the library become in the finished kernel.
 
-Builds the kernel with a function for each operation and each order, and reads its assembly. Exit status 0 if
-every operation is the instructions that are listed here. Runs on the host, needs no machine.
+Builds the kernel with a function for each operation and each order, and reads its assembly. Also reads the two
+places where CPUs that have just started count themselves: that happens once in a boot, so no boot would show
+that they do it in the wrong way. Exit status 0 if everything is as it is listed here. Runs on the host, needs no
+machine.
 """
 import pathlib
 import re
@@ -36,6 +38,11 @@ EXPECTED = {
     "counter_at_once": ["lock add"],
 }
 
+# Of the first code of the other CPUs, in this order. The caches are off before the first two, and a locked access
+# would then stop the bus.
+FIRST_CODE = ["and eax,0x9fffffff", "mov cr0,eax", "lock inc"]
+ENTRY = ["lock xadd"]
+
 
 def dev(*command):
     done = subprocess.run([ROOT / "dev", *command], stdout=subprocess.PIPE, text=True, check=True)
@@ -64,6 +71,27 @@ def name(instruction):
     return " ".join(words[:2]) if words[0] == "lock" else words[0]
 
 
+def has_in_order(steps, wanted):
+    """Whether each of these is the beginning of a step, one behind the other."""
+    steps = iter(steps)
+    return all(any(re.sub(r"\s+", " ", step).startswith(start) for step in steps) for start in wanted)
+
+
+def waking(listing):
+    """Whether the other CPUs count themselves in the right way."""
+    symbols = {words[2]: words[0] for words in map(str.split, dev("nm", KERNEL).splitlines()) if len(words) == 3}
+    # 16 bits, and among the constants.
+    code = dev("objdump", "-D", "-j", ".rodata", "-M", "i8086,intel", "--no-show-raw-insn",
+               f"--start-address=0x{symbols['others_code']}", f"--stop-address=0x{symbols['others_code_32']}", KERNEL)
+    good = True
+    for place, steps, wanted in [("others_code", functions(code), FIRST_CODE),
+                                 ("others_entry", functions(listing), ENTRY)]:
+        same = has_in_order(steps.get(place, []), wanted)
+        good &= same
+        print(f"{place:28} {', '.join(wanted)} {'ok' if same else 'NOT_EXPECTED ' + str(steps.get(place))}")
+    return good
+
+
 def main():
     dev("sh", "-c", f"cd kernel && cargo build --release --features instructions --target-dir /work/{TARGET}")
     listing = dev("objdump", "-d", "-M", "intel", "--no-show-raw-insn", KERNEL)
@@ -71,7 +99,7 @@ def main():
              if function.startswith("op_")}
     if not found:
         sys.exit("instructions.py: no operation found in the kernel")
-    good = True
+    good = waking(listing)
     for operation, steps in sorted(found.items()):
         expected = [steps for start, steps in EXPECTED.items() if operation.startswith(start)]
         relevant = [name(step) for step in steps if is_relevant(step)]
