@@ -139,7 +139,11 @@ pub struct OneToOne<const SLOTS: usize, const COUNT: usize> {
 
 impl<const SLOTS: usize, const COUNT: usize> OneToOne<SLOTS, COUNT> {
     pub fn new() -> Self {
-        Self { ring: Ring::NEW }
+        Self::with(Ring::NEW)
+    }
+
+    pub fn with(ring: Ring<Explored, SLOTS>) -> Self {
+        Self { ring }
     }
 }
 
@@ -182,9 +186,11 @@ pub struct ManyToOne<const CPUS: usize, const SLOTS: usize, const COUNT: usize> 
 
 impl<const CPUS: usize, const SLOTS: usize, const COUNT: usize> ManyToOne<CPUS, SLOTS, COUNT> {
     pub fn new() -> Self {
-        Self {
-            ring: ManyRing::NEW,
-        }
+        Self::with(ManyRing::NEW)
+    }
+
+    pub fn with(ring: ManyRing<Explored, SLOTS>) -> Self {
+        Self { ring }
     }
 }
 
@@ -199,6 +205,7 @@ impl<const CPUS: usize, const SLOTS: usize, const COUNT: usize> Case
         if me > 0 {
             for number in 0..COUNT {
                 while !self.ring.put(me * 10 + number) {
+                    assert!((CPUS - 1) * COUNT > SLOTS, "full with room for all");
                     Explored::pause();
                 }
             }

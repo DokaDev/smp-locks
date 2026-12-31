@@ -241,6 +241,11 @@ extern "C" fn entry() -> ! {
     process::abort();
 }
 
+/// The flow that runs now.
+pub fn current() -> Option<usize> {
+    HOST.with(|host| host.flow.get())
+}
+
 /// Adds to what this flow has said, which is a part of the result.
 #[track_caller]
 pub fn say(value: usize) {

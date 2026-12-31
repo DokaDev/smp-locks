@@ -87,6 +87,8 @@ pub enum Extra {
     Interrupt(Off),
     /// Whoever gets none expects that none lies anywhere.
     NoneLeft,
+    /// There are so many that nobody gets none.
+    Enough,
 }
 
 /// Every CPU takes pages and gives them back. Whoever has one writes to it.
@@ -145,6 +147,8 @@ impl<const PAGES: usize, const ROOM: usize, const MOVED: usize> Case for Pages<P
                     if let Some(page) = self.take(me, me + 1) {
                         held[count] = page;
                         count += 1;
+                    } else if self.extra == Extra::Enough {
+                        panic!("none, and there are enough");
                     } else if self.extra == Extra::NoneLeft {
                         let lying: usize = self.stocks.iter().map(Stock::count).sum();
                         assert_eq!(lying, 0, "none for this CPU, and in the stocks");
@@ -185,6 +189,7 @@ impl<const PAGES: usize, const ROOM: usize, const MOVED: usize> Case for Pages<P
         for stock in &self.stocks {
             // SAFETY: all have ended.
             unsafe { stock.empty(&self.pile) };
+            assert_eq!(stock.count(), 0, "emptied");
         }
         self.pile.take(PAGES, |page| all.push(page));
         all.sort_unstable();

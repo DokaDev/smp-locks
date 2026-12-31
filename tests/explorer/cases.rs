@@ -4,15 +4,18 @@
 use two_at_once::Lock;
 use two_at_once::clh::Clh;
 use two_at_once::exchange::Exchange;
+use two_at_once::many_ring::ManyRing;
 use two_at_once::mcs::Mcs;
 use two_at_once::read_first::ReadFirst;
+use two_at_once::ring::Ring;
 use two_at_once::ticket::Ticket;
 
 use crate::flows::{Case, Explored};
+use crate::gives_up::{GivesUp, Impatient};
 use crate::interrupts::{Interrupted, When};
-use crate::locks::{Ask, Count};
+use crate::locks::{Ask, Count, Counted};
 use crate::narrow::Narrow;
-use crate::orders::{Orders, Takes};
+use crate::orders::{BACK, Orders, Takes, Told};
 use crate::stocks::{Extra, Off, Pages};
 use crate::structures::{
     Act, Copies, CutOffInRing, ManyToOne, OneToOne, Pairs, ReadInInterrupt, Sums, SumsInInterrupt,
@@ -126,7 +129,30 @@ pub fn parts() -> Vec<Part> {
         lock!("exchange", "src/exchange.rs", Exchange<Explored>),
         lock!("read-first", "src/read_first.rs", ReadFirst<Explored>),
         lock!("growing", "src/read_first.rs", ReadFirst<Explored, 4>),
-        lock!("ticket", "src/ticket.rs", Ticket<Explored>),
+        {
+            let mut ticket = lock!("ticket", "src/ticket.rs", Ticket<Explored>);
+            let count = case("count", || Box::new(Counted::new()));
+            ticket.cases.push(count);
+            ticket
+        },
+        Part {
+            name: "gives-up",
+            source: "",
+            cases: vec![
+                case("exchange", || {
+                    Box::new(GivesUp::<Exchange<Impatient>>::new())
+                }),
+                case("read first", || {
+                    Box::new(GivesUp::<ReadFirst<Impatient>>::new())
+                }),
+                case("growing", || {
+                    Box::new(GivesUp::<ReadFirst<Impatient, 4>>::new())
+                }),
+                case("ticket", || Box::new(GivesUp::<Ticket<Impatient>>::new())).wrong(STUCK),
+                case("mcs", || Box::new(GivesUp::<Mcs<Impatient>>::new())).wrong(STUCK),
+                case("clh", || Box::new(GivesUp::<Clh<Impatient>>::new())).wrong(STUCK),
+            ],
+        },
         lock!("mcs", "src/mcs.rs", Mcs<Explored>),
         Part {
             name: "clh",
@@ -138,10 +164,14 @@ pub fn parts() -> Vec<Part> {
             source: "",
             cases: vec![
                 case("64 bits 2x3", || {
-                    Box::new(Count::<_, 2, 3>::with(at_the_end()))
+                    Box::new(Count::<_, 2, 3>::with(at_the_end::<Ticket<_>, 2>(
+                        usize::MAX,
+                    )))
                 }),
                 case("64 bits 3x2", || {
-                    Box::new(Count::<_, 3, 2>::with(at_the_end()))
+                    Box::new(Count::<_, 3, 2>::with(at_the_end::<Ticket<_>, 2>(
+                        usize::MAX,
+                    )))
                 }),
             ],
         },
@@ -159,6 +189,11 @@ pub fn parts() -> Vec<Part> {
             cases: vec![
                 case("1 slot, 3", || Box::new(OneToOne::<1, 3>::new())),
                 case("2 slots, 4", || Box::new(OneToOne::<2, 4>::new())),
+                case("2 slots, 3, runs over", || {
+                    Box::new(OneToOne::<2, 3>::with(at_the_end::<Ring<_, 2>, 4>(
+                        usize::MAX,
+                    )))
+                }),
                 case("4 slots, 6", || Box::new(OneToOne::<4, 6>::new())),
             ],
         },
@@ -168,6 +203,11 @@ pub fn parts() -> Vec<Part> {
             cases: vec![
                 case("2 CPUs, 2 slots, 3", || {
                     Box::new(ManyToOne::<2, 2, 3>::new())
+                }),
+                case("2 CPUs, 2 slots, 3, runs over", || {
+                    // Free for the last round before the numbers run over.
+                    let ring = at_the_end::<ManyRing<_, 2>, 6>(usize::MAX - 1);
+                    Box::new(ManyToOne::<2, 2, 3>::with(ring))
                 }),
                 case("3 CPUs, 2 slots, 1", || {
                     Box::new(ManyToOne::<3, 2, 1>::new())
@@ -241,23 +281,38 @@ pub fn parts() -> Vec<Part> {
             name: "order",
             source: "src/order.rs",
             cases: vec![
-                case("same", || Box::new(Orders::<2>::new(SAME, true, false))),
-                case("two", || Box::new(Orders::<2>::new(TWO, true, true))),
-                case("three", || Box::new(Orders::<3>::new(THREE, true, true))),
+                case("same", || {
+                    Box::new(Orders::<2>::new(SAME, true, Told::Never))
+                }),
+                case("two", || {
+                    Box::new(Orders::<2>::new(TWO, true, Told::Always))
+                }),
+                case("three", || {
+                    Box::new(Orders::<3>::new(THREE, true, Told::Always))
+                }),
+                case("given back between", || {
+                    Box::new(Orders::<2>::new(BETWEEN, true, Told::Always))
+                }),
+                case("interrupt between", || {
+                    Box::new(Orders::<2>::new(BETWEEN_BY_INTERRUPT, true, Told::Always))
+                }),
+                case("two steps at once", || {
+                    Box::new(Orders::<2>::new(AT_ONCE, true, Told::Always))
+                }),
                 case("one kind twice", || {
-                    Box::new(Orders::<1>::new(TWICE, true, true))
+                    Box::new(Orders::<1>::new(TWICE, true, Told::Always))
                 }),
                 case("interrupt", || {
-                    Box::new(Orders::<1>::new(IN_INTERRUPT, true, true))
+                    Box::new(Orders::<1>::new(IN_INTERRUPT, true, Told::WithInterrupt))
                 }),
                 case("interrupt off", || {
-                    Box::new(Orders::<1>::new(OFF, true, false))
+                    Box::new(Orders::<1>::new(OFF, true, Told::Never))
                 }),
                 case("interrupt by way", || {
-                    Box::new(Orders::<2>::new(BY_WAY, true, true))
+                    Box::new(Orders::<2>::new(BY_WAY, true, Told::WithInterrupt))
                 }),
                 case("interrupt by way, off", || {
-                    Box::new(Orders::<2>::new(BY_WAY_OFF, true, false))
+                    Box::new(Orders::<2>::new(BY_WAY_OFF, true, Told::Never))
                 }),
             ],
         },
@@ -273,6 +328,15 @@ pub fn parts() -> Vec<Part> {
                 }),
                 case("2 of 2", || {
                     Pages::<5, 2, 2>::new(TAKE_TWO_AND_PUT, Extra::Nothing)
+                }),
+                case("1 of 2, enough", || {
+                    Pages::<5, 2, 1>::new(TAKE_TWO_AND_PUT, Extra::Enough)
+                }),
+                case("1 of 2, gives back", || {
+                    Pages::<5, 2, 1>::new(MORE_THAN_ROOM, Extra::Nothing)
+                }),
+                case("2 of 2, gives back", || {
+                    Pages::<6, 2, 2>::new(MORE_THAN_ROOM, Extra::Nothing)
                 }),
                 case("3 CPUs", || {
                     Pages::<4, 2, 1>::new(THREE_TAKE, Extra::Nothing)
@@ -290,10 +354,11 @@ pub fn parts() -> Vec<Part> {
     ]
 }
 
-/// Free, and the next number is the last one that fits into the word.
-fn at_the_end() -> Ticket<Explored> {
-    // SAFETY: it consists of two words of the explorer, and these of one ordinary word each.
-    unsafe { std::mem::transmute([usize::MAX; 2]) }
+/// Something that consists of `WORDS` words, all with this value.
+fn at_the_end<T, const WORDS: usize>(value: usize) -> T {
+    const { assert!(size_of::<T>() == size_of::<[usize; WORDS]>()) };
+    // SAFETY: the words of the explorer are one ordinary word each.
+    unsafe { std::mem::transmute_copy(&[value; WORDS]) }
 }
 
 const fn takes(kinds: &'static [usize]) -> Takes {
@@ -313,6 +378,12 @@ const fn takes_on(kinds: &'static [usize]) -> Takes {
 static SAME: &[Takes] = &[takes(&[1, 2]), takes(&[1, 2])];
 static TWO: &[Takes] = &[takes(&[1, 2]), takes(&[2, 1])];
 static THREE: &[Takes] = &[takes(&[1, 2]), takes(&[2, 3]), takes(&[3, 1])];
+/// The circle is that of 1 and 3.
+static BETWEEN: &[Takes] = &[takes(&[1, 2, BACK, 3]), takes(&[3, 1])];
+/// The circle is that of 1 and 2, whether the interrupt comes or not.
+static BETWEEN_BY_INTERRUPT: &[Takes] = &[takes_on(&[1, 2]), takes(&[2, 1]), takes(&[3])];
+/// While CPU 1 adds that 2 comes after 1, CPU 0 adds that an interrupt can come after 1.
+static AT_ONCE: &[Takes] = &[takes_on(&[1]), takes(&[1, 2, BACK, BACK, 2, 1])];
 static TWICE: &[Takes] = &[takes(&[1, 1])];
 static IN_INTERRUPT: &[Takes] = &[takes_on(&[1]), takes(&[1])];
 static OFF: &[Takes] = &[takes(&[1]), takes(&[1])];
@@ -376,15 +447,15 @@ fn mistakes() -> Vec<Named> {
         })
         .wrong(STUCK),
         case("two orders", || {
-            Box::new(Orders::<2>::new(TWO, false, true))
+            Box::new(Orders::<2>::new(TWO, false, Told::Always))
         })
         .wrong(STUCK),
         case("three orders", || {
-            Box::new(Orders::<3>::new(THREE, false, true))
+            Box::new(Orders::<3>::new(THREE, false, Told::Always))
         })
         .wrong(STUCK),
         case("interrupt by way", || {
-            Box::new(Orders::<2>::new(BY_WAY, false, true))
+            Box::new(Orders::<2>::new(BY_WAY, false, Told::Always))
         })
         .wrong(STUCK),
         case("sum with less", || Box::new(SumsWithLess::new())).wrong("a sum that never was"),
@@ -428,4 +499,5 @@ static BACK_AGAIN: &[&[Act]] = &[&[Take, Take], &[Take, Take, Put]];
 static BACK_AGAIN_FOUR: &[&[Act]] = &[&[Take, Take], &[Take, Take, Take, Put]];
 static TAKE_AND_PUT: &[&[Act]] = &[&[Take, Put, Take, Put], &[Take, Put, Take, Put]];
 static TAKE_TWO_AND_PUT: &[&[Act]] = &[&[Take, Take, Put, Put], &[Take, Take, Put, Put]];
+static MORE_THAN_ROOM: &[&[Act]] = &[&[Take, Take, Take, Put, Put, Put], &[Take, Put]];
 static THREE_TAKE: &[&[Act]] = &[&[Take, Put], &[Take, Put], &[Take, Put]];

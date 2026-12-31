@@ -4,6 +4,7 @@
 use std::marker::PhantomData;
 
 use two_at_once::memory::{Memory, Plain};
+use two_at_once::ticket::Ticket;
 use two_at_once::{Lock, TryLock};
 
 use crate::flows::{Alone, Case, Explored, say};
@@ -54,6 +55,35 @@ impl<L: Lock<M>, const CPUS: usize, const ROUNDS: usize, M: Memory> Case
     fn end(&self, _said: &mut Vec<usize>) {
         // SAFETY: all have ended.
         assert_eq!(unsafe { self.count.read() }, CPUS * ROUNDS, "additions");
+    }
+}
+
+/// Two CPUs take a ticket lock, a third one looks how many hold it or wait.
+pub struct Counted {
+    lock: Ticket<Explored>,
+}
+
+impl Counted {
+    pub fn new() -> Self {
+        Self { lock: Ticket::NEW }
+    }
+}
+
+impl Case for Counted {
+    fn cpus(&self) -> usize {
+        3
+    }
+
+    fn cpu(&self, me: usize) {
+        if me == 2 {
+            assert!(self.lock.count() <= 2, "more than there are");
+            return;
+        }
+        // SAFETY: there is no place, and the lock is given back at once.
+        unsafe {
+            self.lock.lock(&());
+            self.lock.unlock(&());
+        }
     }
 }
 

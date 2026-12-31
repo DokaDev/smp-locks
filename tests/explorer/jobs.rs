@@ -124,15 +124,13 @@ fn job(name: &str, long: bool, run: impl Fn(&mut Out) -> bool + Send + Sync + 's
     }
 }
 
-/// Runs those with one of these names, or whose name begins with one that no job has. Without names all
-/// that are not long.
+/// Runs those whose name begins with one of these, or all without names. What takes long runs only by its
+/// whole name.
 pub fn run(names: &[&str]) -> bool {
     let start = Instant::now();
     let mut jobs = all();
-    let known: BTreeSet<String> = jobs.iter().map(|job| job.name.clone()).collect();
     jobs.retain(|job| {
-        let begins = |name: &str| !known.contains(name) && job.name.starts_with(name);
-        let named = |name: &&str| job.name == *name || begins(name);
+        let named = |name: &&str| job.name == *name || !job.long && job.name.starts_with(name);
         names.iter().any(named) || names.is_empty() && !job.long
     });
     if jobs.is_empty() {
@@ -455,6 +453,35 @@ fn small(out: &mut Out) -> bool {
             language.states,
             if fine { "" } else { "  NOT AS EXPECTED" },
         );
+    }
+    good
+}
+
+/// Small programs as text, see `small.rs`: all their results, and who allows them. `false` if the search
+/// and the axioms do not agree.
+pub fn show(texts: &[&str]) -> bool {
+    let mut good = true;
+    for text in texts {
+        let case = Small::new(text);
+        let known = axioms::results(&case);
+        let x86 = search(X86, &case, Settings::default()).results;
+        let language = search(LANGUAGE, &case, Settings::default()).results;
+        let agree = x86 == known.x86 && language == known.language;
+        good &= agree;
+        println!(
+            "{text}{}",
+            if agree { "" } else { "  NOT AS BY THE AXIOMS" }
+        );
+        let both: BTreeSet<_> = x86.union(&language).chain(&known.from_later).collect();
+        for result in both {
+            let who = [
+                (x86.contains(result), " x86"),
+                (language.contains(result), " language"),
+                (known.from_later.contains(result), " later"),
+            ];
+            let who: String = who.iter().filter(|who| who.0).map(|who| who.1).collect();
+            println!("  {result:?}{who}");
+        }
     }
     good
 }
