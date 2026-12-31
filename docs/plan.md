@@ -55,6 +55,7 @@ Around them:
 - two locks in different orders, by two CPUs and by three in a circle
 - a check that notices both before the CPUs stand still: who holds what, and which order was seen before
 - a CPU that ends while it holds a lock
+- a CPU that is cut off while it holds the lock, and one that is cut off while it waits: where the order is that of arrival, all behind it wait too ([papers](papers.md#the-holder-loses-its-cpu))
 
 ## Without a lock
 
@@ -69,7 +70,7 @@ Around them:
 
 ## Things of their own
 
-- The page allocator with one lock, and with a small stock for each CPU in front of it. How many pages lie in the stocks when another CPU gets none?
+- The page allocator with one lock, and with a small stock for each CPU in front of it: one stack, and two that are exchanged ([why two](papers.md#something-for-each-cpu)). How many pages lie in the stocks when another CPU gets none?
 - Words of different CPUs in one line of the cache, in two lines next to each other, further apart.
 
 ## Explorer
@@ -86,7 +87,7 @@ Around them:
 - Mistakes are put in on purpose, one at a time, to see whether the explorer, the kernel or none of them notices.
 - Every run has a limit in time. A CPU that waits longer than it may says for what and for whom.
 
-A locked access that lies across two lines of the cache, or goes to memory that is not write-back, stops the bus of the whole computer, other machines on it included. It is not tried with KVM, and neither is a broken structure from which a locked access takes its address.
+A locked access that lies across two lines of the cache, or goes to memory that is not write-back, stops the bus of the whole computer, other machines on it included. It is not tried with KVM, and neither is a broken structure from which a locked access takes its address, nor the page allocator without a lock, which writes to wherever a broken link leads.
 
 ## Measurements
 
@@ -98,7 +99,7 @@ KVM, with nothing else running, several boots.
 | handed over | from giving it back on one CPU until the next one has it |
 | 1, 2, 4 and 8 CPUs want one lock | how often it changes hands in a second, with short and long work inside and outside |
 | fairness | the share of each CPU, the longest wait |
-| fewer real CPUs than the machine has | the same, all locks |
+| fewer real CPUs than the machine has | the same, all locks: the machine underneath then takes away holders and those who wait |
 | page allocator | one lock, stock for each CPU |
 | counter, ring, few words read often | against the same with a lock |
 | neighbours in one line | the same work in one line, two lines, further apart |
