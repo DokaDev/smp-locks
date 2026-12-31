@@ -85,7 +85,7 @@ Around them:
 - Mistakes are put in on purpose, one at a time, to see whether the explorer, the kernel or none of them notices.
 - Every run has a limit in time. A CPU that waits longer than it may says for what and for whom.
 
-An access that is locked and lies across two lines of the cache slows down the whole computer, other machines on it included. It is not tried with KVM.
+A locked access that lies across two lines of the cache, or goes to memory that is not write-back, stops the bus of the whole computer, other machines on it included. It is not tried with KVM, and neither is a broken structure from which a locked access takes its address.
 
 ## Measurements
 
