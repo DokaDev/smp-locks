@@ -4,6 +4,7 @@
 use core::slice;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+use which_page_next::DirectMap;
 use which_page_next::memory_map::{MemoryMap, RegionKind};
 
 use crate::boot_info::BootInfo;
@@ -47,6 +48,23 @@ pub fn low_pages(map: &MemoryMap, count: u64, limit: u64) -> Option<u64> {
             let end = (region.base + region.length).min(limit);
             (start + count * PAGE <= end).then_some(start)
         })
+}
+
+/// Physical address of so many pages in one piece above 1 MiB, at a multiple of 2 MiB.
+pub fn piece(map: &MemoryMap, count: u64) -> Option<u64> {
+    const ALIGNMENT: u64 = 2 << 20;
+    map.regions()
+        .filter(|region| region.kind == RegionKind::Usable)
+        .find_map(|region| {
+            let start = region.base.max(1 << 20).next_multiple_of(ALIGNMENT);
+            (start + count * PAGE <= region.base + region.length).then_some(start)
+        })
+}
+
+pub fn direct_map() -> DirectMap {
+    DirectMap {
+        offset: DIRECT.load(Relaxed),
+    }
 }
 
 /// A page as a table, or as words.

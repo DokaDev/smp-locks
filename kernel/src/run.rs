@@ -7,7 +7,7 @@
 
 use core::cell::UnsafeCell;
 use core::sync::atomic::{
-    AtomicUsize,
+    AtomicU64, AtomicUsize,
     Ordering::{AcqRel, Acquire, Relaxed, Release},
 };
 
@@ -121,6 +121,34 @@ fn perform(own: &Cpu, place: usize) {
     BACK.fetch_add(1, AcqRel);
 }
 
+/// Runs `during`, and meanwhile the timer of this CPU cuts it off every `us` microseconds and calls
+/// `task`, with interrupts off. Only for a CPU that takes part in a run.
+pub fn with_ticks(us: u64, task: &(dyn Fn() + Sync), during: impl FnOnce()) {
+    let own = cpu::this();
+    let steps = apic::from_us(us);
+    // The timer finds a reference to `task` at this address.
+    own.tick_task.store(&raw const task as u64, Relaxed);
+    own.tick.store(steps, Release);
+    apic::set_timer(cpu::now() + steps);
+    during();
+    cpu::interrupts_off();
+    own.tick.store(0, Release);
+    apic::set_timer(own.deadline.load(Relaxed));
+    cpu::interrupts_on();
+}
+
+/// In the interrupt of the timer. Returns when the next one is due.
+pub fn tick(own: &Cpu) -> Option<u64> {
+    let steps = own.tick.load(Acquire);
+    if steps == 0 {
+        return None;
+    }
+    let task = own.tick_task.load(Relaxed) as *const &(dyn Fn() + Sync);
+    // SAFETY: `with_ticks` of this CPU keeps it until it has set `tick` to 0.
+    unsafe { (*task)() };
+    Some(cpu::now() + steps)
+}
+
 /// What the other CPUs do all the time: halt until they are called.
 pub fn wait_for_calls() -> ! {
     let own = cpu::this();
@@ -134,5 +162,45 @@ pub fn wait_for_calls() -> ! {
         perform(own, place);
         cpu::interrupts_off();
         clear_deadline(own);
+    }
+}
+
+/// Where the CPUs of a run wait for each other as often as they like.
+pub struct Meeting {
+    count: usize,
+    arrived: AtomicUsize,
+    round: AtomicUsize,
+    time: AtomicU64,
+}
+
+impl Meeting {
+    pub fn new(count: usize) -> Self {
+        Meeting {
+            count,
+            arrived: AtomicUsize::new(0),
+            round: AtomicUsize::new(0),
+            time: AtomicU64::new(0),
+        }
+    }
+
+    /// Comes back when all have come. What each has written before is seen by all after it.
+    ///
+    /// Returns when the last one came, the same time for all. A word that says "now" reaches one CPU
+    /// after the other. To do something at the same moment, each waits until a time shortly after this.
+    pub fn meet(&self) -> u64 {
+        let own = cpu::this();
+        let round = self.round.load(Relaxed);
+        own.waits(Wait::Meeting, round as u64);
+        if self.arrived.fetch_add(1, AcqRel) + 1 == self.count {
+            self.arrived.store(0, Relaxed);
+            self.time.store(cpu::now(), Relaxed);
+            self.round.store(round + 1, Release);
+        }
+        while self.round.load(Acquire) == round {
+            core::hint::spin_loop();
+        }
+        own.waits(Wait::Nothing, 0);
+        // The next round is not over before this CPU has come again.
+        self.time.load(Relaxed)
     }
 }

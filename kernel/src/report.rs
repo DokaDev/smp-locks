@@ -13,6 +13,7 @@ use core::sync::atomic::{
     Ordering::{AcqRel, Acquire, Relaxed, Release},
 };
 
+use crate::catch::{self, Caught};
 use crate::cpu::{self, CPUS, Text};
 use crate::exceptions::is_before_count;
 use crate::{apic, machine, run, wake};
@@ -192,5 +193,6 @@ pub fn too_long(rip: u64) -> ! {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
+    catch::go_back_if_wanted(Caught::Panic, false);
     end(|text| writeln!(text, "PANIC cpu={} {info}", cpu::this().number()))
 }

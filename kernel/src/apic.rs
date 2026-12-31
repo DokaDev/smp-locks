@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use crate::cpu::{self, read, write};
 use crate::exceptions::{interrupt_entry, set_handler};
 use crate::machine::{self, out8};
-use crate::report;
+use crate::{report, run};
 
 /// Vectors. The old controller gets 0x20 to 0x2f.
 const TIMER: u64 = 0x40;
@@ -152,7 +152,7 @@ extern "C" fn timer(rip: u64) {
     if now >= deadline {
         report::too_long(rip);
     }
-    set_timer(deadline);
+    set_timer(run::tick(own).map_or(deadline, |next| next.min(deadline)));
 }
 
 /// Only ends the halt. The CPU then looks for what it is called for.

@@ -60,10 +60,14 @@ others_code:
     cld
     mov ax, cs
     mov ds, ax
-    /* Before anything can go wrong: who is counted here and does not get its number is lost on the way. */
+    /* After INIT the caches are off, and a locked access would then stop the bus. */
+    mov eax, cr0
+    and eax, 0x9fffffff
+    mov cr0, eax
+    /* Before anything else can go wrong: who is counted here and does not get its number is lost. */
     lock inc dword ptr [{start} + {arrived}]
     xor ebx, ebx
-    mov bx, ax
+    mov bx, cs
     shl ebx, 4
     lgdt [{start} + {segments}]
     mov eax, cr0
@@ -85,7 +89,7 @@ others_code_32:
     /* In EFER: 64 bits, and pages that are not executable. */
     or eax, 0x900
     wrmsr
-    /* That of the first CPU. After INIT the caches are off, which ends here too. */
+    /* That of the first CPU. */
     mov eax, [ebx + {start} + {cr0}]
     mov cr0, eax
     jmp fword ptr [ebx + {start} + {jump64}]

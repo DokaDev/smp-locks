@@ -23,9 +23,13 @@ pub enum Wait {
     Start,
     /// The end of a run on the other CPUs.
     Back,
+    /// The others, in the middle of a run.
+    Meeting,
+    /// A lock, at this address.
+    Lock,
 }
 
-const WAITS: [&str; 4] = ["nothing", "timer", "start", "back"];
+const WAITS: [&str; 6] = ["nothing", "timer", "start", "back", "meeting", "lock"];
 
 /// Registers that have to be the same on every CPU, since all use the same tables and memory.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -55,10 +59,16 @@ pub struct Cpu {
     /// When its timer came last, and when the run it takes part in has to be over. 0 for never.
     pub timer_came: AtomicU64,
     pub deadline: AtomicU64,
+    /// How often its timer comes for `run::with_ticks`, and the address of what it calls. 0 for never.
+    pub tick: AtomicU64,
+    pub tick_task: AtomicU64,
     /// How long it has slept when it had set its timer to 1 ms.
     pub slept: AtomicU64,
     /// Its place in the run it is called for, plus 1. 0 if it is not called.
     pub called: AtomicUsize,
+
+    /// Where a panic goes on instead of ending the machine. 0 for nowhere. See catch.rs.
+    pub way_back: AtomicU64,
 
     /// It does nothing any more, and its report, if there is one, is whole.
     pub stopped: AtomicBool,
@@ -98,8 +108,11 @@ impl Cpu {
             }),
             timer_came: AtomicU64::new(0),
             deadline: AtomicU64::new(0),
+            tick: AtomicU64::new(0),
+            tick_task: AtomicU64::new(0),
             slept: AtomicU64::new(0),
             called: AtomicUsize::new(0),
+            way_back: AtomicU64::new(0),
             stopped: AtomicBool::new(false),
             stopped_at: AtomicU64::new(0),
             expected: AtomicBool::new(false),

@@ -5,6 +5,7 @@ use core::arch::{asm, global_asm};
 use core::fmt::Write;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+use crate::catch::{self, Caught};
 use crate::cpu::{self, REPORTS};
 use crate::report;
 use crate::segments::{self, Table};
@@ -15,7 +16,11 @@ const COUNT: usize = 32;
 const NMI: u64 = 2;
 pub const DOUBLE_FAULT: u64 = 8;
 const MACHINE_CHECK: u64 = 18;
+const PROTECTION: u64 = 13;
 pub const PAGE_FAULT: u64 = 14;
+
+/// In the flags.
+const INTERRUPTS: u64 = 1 << 9;
 
 /// Two words for each vector. One without a gate ends in a general protection fault, and the error
 /// code has the vector from bit 3 on.
@@ -193,6 +198,9 @@ fn set_gate(vector: u64, entry: u64, stack: u8) {
 
 extern "C" fn exception(frame: &Frame, cr2: u64) -> ! {
     let own = cpu::this();
+    if matches!(frame.vector, PROTECTION | PAGE_FAULT) {
+        catch::go_back_if_wanted(Caught::Exception, frame.rflags & INTERRUPTS != 0);
+    }
     let expected = report::is_expected(frame.vector, cr2);
     own.expected.store(expected, Relaxed);
     report::end_counted(|text| {

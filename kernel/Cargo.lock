@@ -6,8 +6,13 @@ version = 4
 name = "kernel"
 version = "0.1.0"
 dependencies = [
+ "two-at-once",
  "which-page-next",
 ]
+
+[[package]]
+name = "two-at-once"
+version = "0.1.0"
 
 [[package]]
 name = "which-page-next"
