@@ -1,0 +1,6 @@
+[submodule "first-light"]
+	path = first-light
+	url = https://github.com/DokaDev/first-light.git
+[submodule "which-page-next"]
+	path = which-page-next
+	url = https://github.com/DokaDev/which-page-next.git
