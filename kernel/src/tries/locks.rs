@@ -4,15 +4,14 @@
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 use two_at_once::Lock;
-use two_at_once::exchange::Exchange;
 use two_at_once::memory::{Memory, Plain, Real};
 
-use super::{Apart, LIMIT_US, Tries, first};
+use super::{Apart, LIMIT_US, Tries, first, for_every_lock};
 use crate::cpu::{self, MOST, Wait};
 use crate::{run, wake};
 
 pub fn all(tries: &mut Tries) {
-    count::<Exchange<Real>>(tries, "exchange");
+    for_every_lock!(count(tries));
 }
 
 /// What the lock keeps apart. None of it is atomic.

@@ -90,6 +90,8 @@ fn additions(tries: &mut Tries) {
 /// then `b`.
 fn two_words(tries: &mut Tries) {
     const READS: u64 = 200_000;
+    /// The readers go on until so much is written: the writer may be the last one to get a real CPU.
+    const LEAST_WRITTEN: u64 = 1_000;
     /// The first word is at the beginning of a line.
     const DISTANCES: [usize; 3] = [8, 64, 512];
 
@@ -103,7 +105,7 @@ fn two_words(tries: &mut Tries) {
             a.store(0, Relaxed);
             b.store(0, Relaxed);
             let reading = AtomicUsize::new(count - 1);
-            let [written, a_newer, b_newer] = [const { AtomicU64::new(0) }; 3];
+            let [written, reads, a_newer, b_newer] = [const { AtomicU64::new(0) }; 4];
             run::on(first(count), "two_words", LIMIT_US, &|place| {
                 if place == 0 {
                     let mut number = 0;
@@ -120,7 +122,8 @@ fn two_words(tries: &mut Tries) {
                     return;
                 }
                 let (mut newer_in_a, mut newer_in_b) = (0, 0);
-                for _ in 0..READS {
+                let (mut made, mut last) = (0, 0);
+                while made < READS || last < LEAST_WRITTEN {
                     let (in_a, in_b): (u64, u64);
                     // SAFETY: as above.
                     unsafe {
@@ -131,17 +134,19 @@ fn two_words(tries: &mut Tries) {
                     }
                     newer_in_a += u64::from(in_a > in_b);
                     newer_in_b += u64::from(in_b > in_a);
+                    made += 1;
+                    last = in_b;
                 }
+                reads.fetch_add(made, Relaxed);
                 a_newer.fetch_add(newer_in_a, Relaxed);
                 b_newer.fetch_add(newer_in_b, Relaxed);
                 reading.fetch_sub(1, Relaxed);
             });
-            let [written, a_newer, b_newer] =
-                [written, a_newer, b_newer].map(AtomicU64::into_inner);
+            let [written, reads, a_newer, b_newer] =
+                [written, reads, a_newer, b_newer].map(AtomicU64::into_inner);
             print!(
-                "TWO_WORDS distance={distance} cpus={count} written={written} reads={} \
-                 first_newer={a_newer} second_newer={b_newer}",
-                READS * (count as u64 - 1)
+                "TWO_WORDS distance={distance} cpus={count} written={written} reads={reads} \
+                 first_newer={a_newer} second_newer={b_newer}"
             );
             tries.ends(a_newer + b_newer > 0);
         }

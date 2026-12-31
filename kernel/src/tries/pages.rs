@@ -9,13 +9,12 @@ use core::sync::atomic::{
 };
 
 use two_at_once::Lock;
-use two_at_once::exchange::Exchange;
 use two_at_once::memory::Real;
 use which_page_next::PageAllocator;
 use which_page_next::buddy::Buddy;
 use which_page_next::memory_map::MemoryMap;
 
-use super::{Apart, LIMIT_US, Tries, counts, first};
+use super::{Apart, LIMIT_US, Tries, counts, first, for_every_lock};
 use crate::apic;
 use crate::catch::{Caught, catch};
 use crate::cpu::{self, MOST};
@@ -30,7 +29,6 @@ unsafe impl Sync for Shared {}
 
 /// How a CPU gets the allocator for one request.
 trait Access: Sync {
-    const NAME: &str;
     const NEW: Self;
     /// Whether it keeps the CPUs apart.
     const LOCKED: bool;
@@ -41,7 +39,6 @@ trait Access: Sync {
 struct Nothing;
 
 impl Access for Nothing {
-    const NAME: &str = "none";
     const NEW: Self = Nothing;
     const LOCKED: bool = false;
     fn lock(&self, _: usize) {}
@@ -53,11 +50,10 @@ struct Locked<L: Lock<Real>> {
     places: [Apart<L::Place>; MOST],
 }
 
-impl Access for Locked<Exchange<Real>> {
-    const NAME: &str = "exchange";
+impl<L: Lock<Real>> Access for Locked<L> {
     const NEW: Self = Locked {
-        lock: Apart(Lock::NEW),
-        places: [const { Apart(Exchange::<Real>::NEW_PLACE) }; MOST],
+        lock: Apart(L::NEW),
+        places: [const { Apart(L::NEW_PLACE) }; MOST],
     };
     const LOCKED: bool = true;
 
@@ -125,17 +121,21 @@ enum End {
 }
 
 pub fn with_lock(tries: &mut Tries, map: &MemoryMap) {
-    try_all::<Locked<Exchange<Real>>>(tries, map, 20);
+    for_every_lock!(try_lock(tries, map));
+}
+
+fn try_lock<L: Lock<Real>>(tries: &mut Tries, map: &MemoryMap, name: &str) {
+    try_all::<Locked<L>>(tries, map, name, 20);
 }
 
 /// Has to be the last try. Where the first block of a list is missing, the allocator keeps whatever was
 /// there before, and a CPU that sees only half of a change takes that for the number of a page. Most of
 /// these addresses do not exist, but some memory of the kernel can be hit.
 pub fn without_lock(tries: &mut Tries, map: &MemoryMap) {
-    try_all::<Nothing>(tries, map, 4000);
+    try_all::<Nothing>(tries, map, "none", 4000);
 }
 
-fn try_all<A: Access>(tries: &mut Tries, map: &MemoryMap, rounds: usize) {
+fn try_all<A: Access>(tries: &mut Tries, map: &MemoryMap, name: &str, rounds: usize) {
     const STEPS: usize = 200;
 
     let (first_page, bytes) = map_of_pool(map);
@@ -144,6 +144,8 @@ fn try_all<A: Access>(tries: &mut Tries, map: &MemoryMap, rounds: usize) {
     let shared = Shared(UnsafeCell::new(None));
 
     for count in counts() {
+        // Alone nothing ends a round early.
+        let rounds = if count == 1 { 20 } else { rounds };
         let ends = [const { AtomicU64::new(0) }; 5];
         let handed_out = AtomicU64::new(0);
         let mut not_all_back = 0;
@@ -195,10 +197,9 @@ fn try_all<A: Access>(tries: &mut Tries, map: &MemoryMap, rounds: usize) {
         let wrong: u64 = ends.iter().sum();
         let [twice, panics, refused, no_page, exceptions] = ends;
         print!(
-            "PAGES lock={} cpus={count} rounds={rounds} handed_out={} wrong={wrong} twice={twice} \
+            "PAGES lock={name} cpus={count} rounds={rounds} handed_out={} wrong={wrong} twice={twice} \
              noticed_by_allocator={panics} refused={refused} no_page={no_page} \
              exceptions={exceptions} not_all_back={not_all_back}",
-            A::NAME,
             handed_out.into_inner()
         );
         tries.ends(if A::LOCKED || count == 1 {

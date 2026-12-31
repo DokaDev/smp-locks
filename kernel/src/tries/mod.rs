@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What docs/plan.md wants to see tried in the machine.
 
+mod cut_off;
 mod locks;
 mod order;
 mod pages;
@@ -16,6 +17,22 @@ use crate::{apic, run, wake};
 
 /// For one try with any number of CPUs. It takes a second at most, without KVM too.
 const LIMIT_US: u64 = 20_000_000;
+
+/// Calls a generic function for every lock of the library: `name::<Lock>(arguments, "name")`.
+macro_rules! for_every_lock {
+    ($function:ident($($argument:expr),*)) => {{
+        use two_at_once::memory::Real;
+        use two_at_once::{clh, exchange, mcs, read_first, ticket};
+        $function::<exchange::Exchange<Real>>($($argument,)* "exchange");
+        $function::<read_first::ReadFirst<Real>>($($argument,)* "read_first");
+        $function::<read_first::ReadFirst<Real, 256>>($($argument,)* "growing_pauses");
+        $function::<ticket::Ticket<Real>>($($argument,)* "ticket");
+        $function::<mcs::Mcs<Real>>($($argument,)* "mcs");
+        $function::<clh::Clh<Real>>($($argument,)* "clh");
+    }};
+}
+
+use for_every_lock;
 
 /// Two lines of the cache, because the CPU may fetch the neighbour of a line with it.
 #[repr(align(128))]
@@ -74,9 +91,15 @@ pub fn all(map: &MemoryMap) -> bool {
     without::all(&mut tries);
     order::all(&mut tries);
     locks::all(&mut tries);
+    cut_off::all(&mut tries);
     standstill::all(&mut tries);
     pages::with_lock(&mut tries, map);
-    pages::without_lock(&mut tries, map);
+    // A broken list leads to any address, and with KVM the memory belongs to a real computer.
+    if cpu::is_emulated() {
+        pages::without_lock(&mut tries, map);
+    } else {
+        println!("PAGES lock=none not_with_kvm");
+    }
     println!("TRIES {} as_expected={}", tries.made, tries.as_expected);
     tries.made == tries.as_expected
 }
