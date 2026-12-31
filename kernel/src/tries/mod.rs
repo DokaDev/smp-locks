@@ -114,8 +114,8 @@ pub fn all(map: &MemoryMap) -> bool {
     tries.made == tries.as_expected
 }
 
-/// Every number of CPUs, and each of them alone: whether those that are called take part, and nobody
-/// else.
+/// Every number of CPUs, and each of them alone: whether those that are called take part and nobody else,
+/// and whether none begins before the last one has come.
 fn take_part(tries: &mut Tries) {
     let all = first(wake::there());
     let mut runs = 0;
@@ -125,7 +125,9 @@ fn take_part(tries: &mut Tries) {
         .chain(all.chunks(1))
     {
         let took_part = AtomicU64::new(0);
+        let too_early = AtomicU64::new(0);
         run::on(cpus, "take_part", LIMIT_US, &|place| {
+            too_early.fetch_add(u64::from(run::ready() != cpus.len()), Relaxed);
             // Each CPU adds a byte of its own.
             took_part.fetch_add((place as u64 + 1) << (8 * cpu::this().number()), Relaxed);
         });
@@ -135,7 +137,7 @@ fn take_part(tries: &mut Tries) {
             .map(|(place, cpu)| (place as u64 + 1) << (8 * cpu))
             .sum();
         runs += 1;
-        wrong += u64::from(took_part.load(Relaxed) != expected);
+        wrong += u64::from(took_part.load(Relaxed) != expected || too_early.load(Relaxed) > 0);
     }
     print!("TAKE_PART runs={runs} wrong={wrong}");
     tries.ends(wrong == 0);
