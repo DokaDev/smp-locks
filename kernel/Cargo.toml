@@ -14,6 +14,9 @@ which-page-next = { path = "../which-page-next" }
 [features]
 # Only wakes the CPUs and lets each say what it is.
 wake = []
+# Takes times instead of making the tries. The second one only those for fewer real CPUs.
+measure = []
+measure-shared = []
 # With functions for tools/instructions.py to look at. The kernel does not call them.
 instructions = []
 # Each is a run that ends in the kernel's own report.

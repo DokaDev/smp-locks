@@ -3,7 +3,7 @@
 
 # Each ends in a report of the kernel that is made for it.
 REPORTS = page-fault overflow reports too-long
-RUNS = wake instructions $(REPORTS)
+RUNS = wake instructions measure measure-shared $(REPORTS)
 
 # Everything except the boot. The two parts do not depend on each other: make -j2 check.
 check: check-library check-kernel

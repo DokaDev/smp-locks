@@ -120,6 +120,10 @@ pub fn to_us(steps: u64) -> u64 {
     scale(steps, MEASURED_MS * 1000, STEPS[0].load(Relaxed))
 }
 
+pub fn to_ps(steps: u64) -> u64 {
+    scale(steps, MEASURED_MS * 1_000_000_000, STEPS[0].load(Relaxed))
+}
+
 fn scale(value: u64, by: u64, of: u64) -> u64 {
     (u128::from(value) * u128::from(by) / u128::from(of)) as u64
 }

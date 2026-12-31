@@ -12,6 +12,7 @@ mod cpu;
 mod exceptions;
 #[cfg(feature = "instructions")]
 mod instructions;
+mod measure;
 mod memory;
 mod report;
 mod run;
@@ -60,7 +61,9 @@ extern "C" fn main(info: *const BootInfo) -> ! {
     let woken = wake::all(&map);
     let mut good = wake::print(&woken);
     on_purpose(info);
-    if !cfg!(feature = "wake") {
+    if cfg!(any(feature = "measure", feature = "measure-shared")) {
+        good &= measure::all(&map, cfg!(feature = "measure-shared"));
+    } else if !cfg!(feature = "wake") {
         good &= tries::all(&map);
     }
     good &= wake::nobody_came_late(&woken);
