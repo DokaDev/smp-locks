@@ -21,6 +21,7 @@ pub mod order;
 pub mod read_first;
 pub mod replaced;
 pub mod ring;
+pub mod stock;
 pub mod ticket;
 
 use memory::Memory;
