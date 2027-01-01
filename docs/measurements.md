@@ -9,7 +9,7 @@ Each cell is the median of the boots, in brackets the smallest and the largest i
 - The clock moves in steps of about 10 ns. What was measured one by one is not known more exactly than that.
 - **Short** is one addition. **Long** is about 1 us of multiplications that touch no memory.
 - The order of the locks is drawn anew for each boot.
-- The computer underneath took away 0.4 to 1.9 % of the time. No boot was left out for that, the limit is 5 %.
+- The computer underneath took away 0.4 to 1.9 % of the time of all CPUs, and those with nothing to do are counted in that. Of the time of the busy ones it was more, how much was not written down. No boot was left out for that, the limit was 5 % of all CPUs. Since then the tool divides by the time of the busy ones.
 - The kernel does not know which of its CPUs share a core or a cache in the real machine, and that can change while it runs. Most of the spread between boots may come from there.
 - With one CPU the two counters in parts do the same and differ by 17 %. Differences below about a third between rows with very short work are not taken for real here.
 - A first series was thrown away: the long work was a loop that only counted, and with one CPU it took about twice as long with some locks as with others, and for some also changed from boot to boot. Where the loop lies in a line of the cache is a likely reason, not a shown one. With multiplications that wait for each other all six locks take the same 1.02 to 1.03 us with one CPU.

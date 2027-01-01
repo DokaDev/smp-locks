@@ -6,10 +6,10 @@
     tools/measure.py shared [boots] [real CPUs]  the run `measure-shared`, 3 boots with 8 CPUs on 4 real ones
 
 Runs on the host, with KVM. Writes build/measure/<run>-<boot>.log and joins them with tools/join.py.
-Before and after each boot it reads how much time the machine underneath this computer has taken away (steal)
-and how much else was running (load), and writes both into the log, with the commit that was built. A boot with
-more than MOST_STEAL percent is not used: it is kept as <run>-<boot>-left-out-<n>.log and made again, at most
-REPEATS times.
+Before and after each boot it reads how much time the machine underneath this computer has taken away (steal, in
+percent of the time in which the CPUs had something to do) and how much else was running (load), and writes both
+into the log, with the commit that was built. A boot with more than MOST_STEAL percent is not used: it is kept as
+<run>-<boot>-left-out-<n>.log and made again, at most REPEATS times.
 PAUSE seconds between boots, 30 if not set. BOOT_LOCK can name a file that is locked during each boot, if
 other things start virtual machines too.
 """
@@ -30,9 +30,10 @@ LOGS = ROOT / "build/measure"
 
 
 def times():
-    """All time of all CPUs of this computer, and how much of it was stolen."""
+    """The time in which the CPUs of this computer had something to do, and how much of it was stolen."""
     fields = [int(field) for field in open("/proc/stat").readline().split()[1:9]]
-    return sum(fields), fields[7]
+    nothing_to_do = fields[3] + fields[4]
+    return sum(fields) - nothing_to_do, fields[7]
 
 
 def commit():
@@ -49,11 +50,11 @@ def boot(run, cpus, environment):
     with open(lock, "a") if lock else contextlib.nullcontext() as file:
         if file:
             fcntl.flock(file, fcntl.LOCK_EX)
-        load, (all_before, stolen_before) = os.getloadavg()[0], times()
+        load, (busy_before, stolen_before) = os.getloadavg()[0], times()
         result = subprocess.run([ROOT / "tools/boot.sh", "kvm", str(cpus), run], env=environment, text=True,
                                 errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        all_after, stolen_after = times()
-    steal = 100 * (stolen_after - stolen_before) / max(all_after - all_before, 1)
+        busy_after, stolen_after = times()
+    steal = 100 * (stolen_after - stolen_before) / max(busy_after - busy_before, 1)
     server = f"SERVER steal={steal:.2f} load_before={load:.2f} load_after={os.getloadavg()[0]:.2f}"
     return f"{result.stdout}\n{server}\n", result.returncode == 0, steal
 
