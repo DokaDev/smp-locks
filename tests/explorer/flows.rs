@@ -430,7 +430,9 @@ impl Shared {
             ..Op::new(What::Add(value, kept))
         };
         ask_about(&self.0, false, op).unwrap_or_else(|| {
-            let old = self.0.load(order);
+            // There is only one CPU outside of the flows, and a read cannot have every order that an
+            // addition can have.
+            let old = self.0.load(Relaxed);
             self.0.store(old.wrapping_add(value) & kept, Relaxed);
             old
         })

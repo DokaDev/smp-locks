@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What goes wrong without an agreement, and with one that somebody does not keep.
 
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::Ordering::{AcqRel, Relaxed};
 
 use smp_locks::Lock;
 use smp_locks::exchange::Exchange;
@@ -87,7 +87,9 @@ impl Case for Without {
     fn end(&self, said: &mut Vec<usize>) {
         match self.how {
             How::Add | How::AddAtOnce => {
-                assert_eq!(self.words[0].load(Relaxed), 2, "additions");
+                // All CPUs are done, this is outside of them. An addition can have an order that a read
+                // cannot have.
+                assert_eq!(self.words[0].fetch_add(0, AcqRel), 2, "additions");
             }
             How::TwoWords => assert_eq!(said[0], said[1], "one old and one new"),
             _ => {}
