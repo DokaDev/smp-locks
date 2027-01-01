@@ -97,7 +97,7 @@ Conclusion for a kernel that may run in a virtual machine:
 - What it is like without a virtual machine: the times, how long to wait while the other CPUs start, and whether a message can overtake the writes before it. How close two CPUs lie together in the real one was not known, and probably changed.
 - A lock that keeps the order and lets go of those who are not running. Queues that can be left were not built.
 - Sleeping instead of waiting, and when to change from one to the other.
-- Why the clock of one CPU was about 6 µs behind that of another one at the end of one boot of 20.
+- Why the clock of one CPU was about 6 µs behind that of the first one at the end of one boot of 20. Likely the first one was ahead for a moment: with KVM a clock can be set too far ahead when its CPU goes on after a halt or after printing, and the next such time can take that back ([clocks.md of smp-scheduling](https://github.com/DokaDev/smp-scheduling/blob/main/docs/clocks.md)). In the comparisons right before and after it, with other CPUs, the first one was not ahead. The case itself was not tried again.
 - By the standard, worked out by hand and not run, two CPUs that each read the sum of the counter and then add can both see the addition of the other. x86 does not do it. How to write it so that the standard forbids it too, at the same price, was not looked for.
 - More than 8 CPUs were only started, not measured.
 - Growing pauses with interrupts on while waiting, and a part for each CPU with fewer real CPUs, were not measured.
