@@ -9,7 +9,7 @@ use crate::hash::Hasher;
 /// At most so many of each in a case.
 pub const FLOWS: usize = 7;
 pub const WORDS: usize = 32;
-pub const PLAINS: usize = 32;
+pub const PLAINS: usize = 40;
 
 pub struct Start {
     /// The CPU of each flow.
