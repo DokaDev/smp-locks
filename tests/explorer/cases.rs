@@ -42,6 +42,12 @@ impl Named {
             ..self
         }
     }
+
+    /// Whether this case is not tried with this memory. Here each is tried with both. Others who use this
+    /// explorer have cases with too many states by the rules of the language.
+    pub fn leaves_out(&self, _memory: &str) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

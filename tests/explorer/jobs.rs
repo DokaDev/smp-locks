@@ -209,8 +209,15 @@ fn explain(
 
 /// Nothing goes wrong, or what has to.
 fn check(out: &mut Out, name: &str, named: &Named) -> bool {
-    let mut good = true;
+    // One that leaves out both shows nothing.
+    let mut good = ![X86, LANGUAGE]
+        .iter()
+        .all(|memory| named.leaves_out(memory));
     for (memory, wrong) in [X86, LANGUAGE].into_iter().zip(named.wrong) {
+        if named.leaves_out(memory) {
+            let _ = writeln!(out, "{name}, {memory}: NOT TRIED");
+            continue;
+        }
         let case = (named.make)();
         let outcome = match named.extent {
             Extent::Chance(runs) => chance(memory, &*case, runs),
@@ -324,14 +331,25 @@ fn weaker(out: &mut Out, part: &Part) -> bool {
             .filter(|named| named.extent == Extent::All)
     };
     let mut good = true;
-    let mut sites: Vec<(Site, _)> = Vec::new();
-    for named in cases() {
-        let case = (named.make)();
-        for site in search(LANGUAGE, &*case, Settings::default()).sites {
-            let known = sites.iter().any(|(known, _)| *known == site.0);
-            if site.0.place.file() == part.source && !known {
-                sites.push(site);
+    let sites_with = |memory, by_language| {
+        let mut sites: Vec<(Site, _)> = Vec::new();
+        for named in cases().filter(|named| named.leaves_out(LANGUAGE) != by_language) {
+            let case = (named.make)();
+            for site in search(memory, &*case, Settings::default()).sites {
+                let known = sites.iter().any(|(known, _)| *known == site.0);
+                if site.0.place.file() == part.source && !known {
+                    sites.push(site);
+                }
             }
+        }
+        sites
+    };
+    let mut sites = sites_with(LANGUAGE, true);
+    // A place that only the others get to is not made weaker. So that nobody takes it for tried:
+    for (site, _) in sites_with(X86, false) {
+        if !sites.iter().any(|(known, _)| *known == site) {
+            let at = place(site.place);
+            let _ = writeln!(out, "weaker/{}, {at}: NOT TRIED, only on x86", part.name);
         }
     }
     sites.sort_by_key(|(site, _)| (site.place.file(), site.place.line(), site.failure));
@@ -346,7 +364,8 @@ fn weaker(out: &mut Out, part: &Part) -> bool {
                 ..Settings::default()
             };
             let find = |memory| {
-                cases().find_map(|named| {
+                let tried = |named: &&Named| !named.leaves_out(memory);
+                cases().filter(tried).find_map(|named| {
                     let outcome = search(memory, &*(named.make)(), settings);
                     outcome.failure.map(|failure| (named.name, failure))
                 })
