@@ -5,8 +5,8 @@
 use core::hint::black_box;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use two_at_once::Lock;
-use two_at_once::memory::Real;
+use smp_locks::Lock;
+use smp_locks::memory::Real;
 
 use super::{LIMIT_US, Ns, Rows, work};
 use crate::tries::{Apart, for_every_lock};

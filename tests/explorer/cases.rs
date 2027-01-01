@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What is tried with the library.
 
-use two_at_once::Lock;
-use two_at_once::clh::Clh;
-use two_at_once::exchange::Exchange;
-use two_at_once::many_ring::ManyRing;
-use two_at_once::mcs::Mcs;
-use two_at_once::read_first::ReadFirst;
-use two_at_once::ring::Ring;
-use two_at_once::ticket::Ticket;
+use smp_locks::Lock;
+use smp_locks::clh::Clh;
+use smp_locks::exchange::Exchange;
+use smp_locks::many_ring::ManyRing;
+use smp_locks::mcs::Mcs;
+use smp_locks::read_first::ReadFirst;
+use smp_locks::ring::Ring;
+use smp_locks::ticket::Ticket;
 
 use crate::flows::{Case, Explored};
 use crate::gives_up::{GivesUp, Impatient};

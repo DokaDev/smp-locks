@@ -2,8 +2,8 @@
 //! An interrupt that wants the lock which the code it has cut off may hold. It can begin after any
 //! step of CPU 0 and ends before that goes on.
 
-use two_at_once::Lock;
-use two_at_once::memory::Plain;
+use smp_locks::Lock;
+use smp_locks::memory::Plain;
 
 use crate::flows::{Alone, Case, Explored, interrupts};
 

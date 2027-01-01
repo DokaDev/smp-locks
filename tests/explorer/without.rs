@@ -3,9 +3,9 @@
 
 use std::sync::atomic::Ordering::Relaxed;
 
-use two_at_once::Lock;
-use two_at_once::exchange::Exchange;
-use two_at_once::memory::{Plain, Word};
+use smp_locks::Lock;
+use smp_locks::exchange::Exchange;
+use smp_locks::memory::{Plain, Word};
 
 use crate::flows::{Alone, Case, Explored, Shared, say};
 

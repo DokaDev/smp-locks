@@ -4,8 +4,8 @@
 use core::slice;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use which_page_next::DirectMap;
-use which_page_next::memory_map::{MemoryMap, RegionKind};
+use page_allocators::DirectMap;
+use page_allocators::memory_map::{MemoryMap, RegionKind};
 
 use crate::boot_info::BootInfo;
 use crate::cpu;

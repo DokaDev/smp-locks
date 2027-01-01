@@ -11,8 +11,8 @@ use core::sync::atomic::{
     Ordering::{Acquire, Relaxed, Release},
 };
 
-use two_at_once::Lock;
-use two_at_once::memory::Real;
+use smp_locks::Lock;
+use smp_locks::memory::Real;
 
 use super::{LIMIT_US, Ns, Rows};
 use crate::tries::{Apart, first, for_every_lock};

@@ -3,9 +3,9 @@
 
 use std::marker::PhantomData;
 
-use two_at_once::memory::{Memory, Plain};
-use two_at_once::ticket::Ticket;
-use two_at_once::{Lock, TryLock};
+use smp_locks::memory::{Memory, Plain};
+use smp_locks::ticket::Ticket;
+use smp_locks::{Lock, TryLock};
 
 use crate::flows::{Alone, Case, Explored, say};
 

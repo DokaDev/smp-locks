@@ -8,8 +8,8 @@ license = "GPL-2.0-or-later"
 publish = false
 
 [dependencies]
-two-at-once = { path = ".." }
-which-page-next = { path = "../which-page-next" }
+smp-locks = { path = ".." }
+page-allocators = { path = "../page-allocators" }
 
 [features]
 # Only wakes the CPUs and lets each say what it is.

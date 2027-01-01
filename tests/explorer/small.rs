@@ -10,7 +10,7 @@
 
 use std::sync::atomic::Ordering::{self, AcqRel, Acquire, Relaxed, Release, SeqCst};
 
-use two_at_once::memory::{Memory, Word};
+use smp_locks::memory::{Memory, Word};
 
 use crate::flows::{Case, Explored, Shared, say};
 

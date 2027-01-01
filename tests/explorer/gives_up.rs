@@ -4,8 +4,8 @@
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::Ordering;
 
-use two_at_once::Lock;
-use two_at_once::memory::{Memory, Plain};
+use smp_locks::Lock;
+use smp_locks::memory::{Memory, Plain};
 
 use crate::flows::{Alone, Case, Explored, Shared, current, say};
 

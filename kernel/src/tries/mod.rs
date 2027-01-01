@@ -14,7 +14,7 @@ mod without;
 
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use which_page_next::memory_map::MemoryMap;
+use page_allocators::memory_map::MemoryMap;
 
 use crate::cpu::{self, MOST};
 use crate::{apic, run, wake};
@@ -25,8 +25,8 @@ const LIMIT_US: u64 = 20_000_000;
 /// Calls a generic function for every lock of the library: `name::<Lock>(arguments, "name")`.
 macro_rules! for_every_lock {
     ($function:ident($($argument:expr),*)) => {{
-        use two_at_once::memory::Real;
-        use two_at_once::{clh, exchange, mcs, read_first, ticket};
+        use smp_locks::memory::Real;
+        use smp_locks::{clh, exchange, mcs, read_first, ticket};
         $function::<exchange::Exchange<Real>>($($argument,)* "exchange");
         $function::<read_first::ReadFirst<Real>>($($argument,)* "read_first");
         $function::<read_first::ReadFirst<Real, 256>>($($argument,)* "growing_pauses");

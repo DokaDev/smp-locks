@@ -25,7 +25,7 @@ check-kernel:
 test:
 	./dev cargo test
 
-# In QEMU with the loader of first-light. Needs /dev/kvm; tools/boot.sh tcg does not.
+# In QEMU with the loader of uefi-elf-loader. Needs /dev/kvm; tools/boot.sh tcg does not.
 boot:
 	for cpus in 1 2 3 4 8; do tools/boot.sh kvm $$cpus || exit 1; done
 	for run in $(REPORTS); do tools/boot.sh kvm 8 $$run || exit 1; done

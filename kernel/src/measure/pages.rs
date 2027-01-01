@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The page allocator of which-page-next: each request behind the one lock, or from a stock for each CPU
+//! The page allocator of page-allocators: each request behind the one lock, or from a stock for each CPU
 //! in front of it.
 
-use two_at_once::Lock;
-use two_at_once::exchange::Exchange;
-use two_at_once::memory::Real;
-use two_at_once::stock::{Common, Stock};
-use which_page_next::memory_map::MemoryMap;
+use page_allocators::memory_map::MemoryMap;
+use smp_locks::Lock;
+use smp_locks::exchange::Exchange;
+use smp_locks::memory::Real;
+use smp_locks::stock::{Common, Stock};
 
 use super::{FOR_US, LIMIT_US, Rows, numbers, rate};
 use crate::cpu::MOST;

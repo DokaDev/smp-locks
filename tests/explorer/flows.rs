@@ -14,7 +14,7 @@ use std::sync::Once;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::{self, Relaxed};
 
-use two_at_once::memory::{Memory, Plain, Word};
+use smp_locks::memory::{Memory, Plain, Word};
 
 use crate::hash::Hasher;
 use crate::stacks::{Image, Stack, switch};

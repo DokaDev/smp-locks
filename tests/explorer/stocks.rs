@@ -2,10 +2,10 @@
 //! Cases for the stock of pages of each CPU. The common allocator is a pile here, made of words that
 //! the explorer watches, behind a ticket lock.
 
-use two_at_once::Lock;
-use two_at_once::memory::Plain;
-use two_at_once::stock::{Common, Stock};
-use two_at_once::ticket::Ticket;
+use smp_locks::Lock;
+use smp_locks::memory::Plain;
+use smp_locks::stock::{Common, Stock};
+use smp_locks::ticket::Ticket;
 
 use crate::flows::{Alone, Case, Explored, interrupts, say};
 use crate::structures::Act;

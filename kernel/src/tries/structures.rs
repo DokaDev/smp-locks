@@ -9,13 +9,13 @@ use core::sync::atomic::{
     Ordering::{AcqRel, Acquire, Relaxed, Release},
 };
 
-use two_at_once::counter::Counter;
-use two_at_once::free_list::FreeList;
-use two_at_once::many_ring::ManyRing;
-use two_at_once::memory::{Memory, Own, Plain, Real};
-use two_at_once::numbered::Numbered;
-use two_at_once::replaced::{Inside, Marks};
-use two_at_once::ring::Ring;
+use smp_locks::counter::Counter;
+use smp_locks::free_list::FreeList;
+use smp_locks::many_ring::ManyRing;
+use smp_locks::memory::{Memory, Own, Plain, Real};
+use smp_locks::numbered::Numbered;
+use smp_locks::replaced::{Inside, Marks};
+use smp_locks::ring::Ring;
 
 use super::{Apart, LIMIT_US, Tries, counts, first};
 use crate::cpu::{self, MOST};

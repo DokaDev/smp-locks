@@ -4,8 +4,8 @@
 
 use std::cell::RefCell;
 
-use two_at_once::memory::Real;
-use two_at_once::stock::{Common, Stock};
+use smp_locks::memory::Real;
+use smp_locks::stock::{Common, Stock};
 
 const LENGTH: usize = 16;
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Started by the loader of first-light. Wakes all CPUs and lets them use the same memory.
+//! Started by the loader of uefi-elf-loader. Wakes all CPUs and lets them use the same memory.
 #![no_std]
 #![no_main]
 

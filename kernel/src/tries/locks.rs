@@ -3,8 +3,8 @@
 
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
-use two_at_once::Lock;
-use two_at_once::memory::{Memory, Plain, Real};
+use smp_locks::Lock;
+use smp_locks::memory::{Memory, Plain, Real};
 
 use super::{Apart, LIMIT_US, Tries, first, for_every_lock};
 use crate::cpu::{self, MOST, Wait};

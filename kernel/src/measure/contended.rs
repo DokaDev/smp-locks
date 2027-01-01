@@ -4,8 +4,8 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
-use two_at_once::Lock;
-use two_at_once::memory::{Memory, Plain, Real};
+use smp_locks::Lock;
+use smp_locks::memory::{Memory, Plain, Real};
 
 use super::{Ns, Rows, rate, work};
 use crate::cpu::{self, MOST};

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The page allocator of which-page-next, which knows nothing of other CPUs, used by several at once:
+//! The page allocator of page-allocators, which knows nothing of other CPUs, used by several at once:
 //! behind a lock, and without one.
 
 use core::cell::UnsafeCell;
@@ -8,11 +8,11 @@ use core::sync::atomic::{
     Ordering::{AcqRel, Acquire, Relaxed},
 };
 
-use two_at_once::Lock;
-use two_at_once::memory::Real;
-use which_page_next::PageAllocator;
-use which_page_next::buddy::Buddy;
-use which_page_next::memory_map::MemoryMap;
+use page_allocators::PageAllocator;
+use page_allocators::buddy::Buddy;
+use page_allocators::memory_map::MemoryMap;
+use smp_locks::Lock;
+use smp_locks::memory::Real;
 
 use super::{Apart, LIMIT_US, Tries, counts, first, for_every_lock};
 use crate::catch::{Caught, catch};

@@ -1,4 +1,4 @@
-# two-at-once
+# smp-locks
 
 Research notes: several CPUs use the same memory at the same time. What breaks without an agreement, which locks there are, and what goes without one, x86_64.
 
@@ -21,10 +21,10 @@ Not looked at: which task runs on which CPU, telling other CPUs that a page is n
 
 ## Known before the start
 
-- From [who-is-there](https://github.com/DokaDev/who-is-there): one message to all other CPUs starts exactly those that are there, no table is needed. The last one has reported 10.3 to 11.4 ms later. Counts have to be cleared before that message.
-- From [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it): even on one CPU an addition in memory is wrong if a task is cut off in the middle of it, at 3 of 9 places. Four tasks that wait in a loop for one lock: cut off at once, only the first one ever had it.
-- From [which-page-next](https://github.com/DokaDev/which-page-next): the buddy system hands out 1 to 512 pages in about 50 ns, on one CPU. It has no lock.
-- From [first-light](https://github.com/DokaDev/first-light/blob/main/docs/boot-info.md): only one CPU runs when the kernel starts. The memory below 1 MiB, where the others have to begin, is in the memory map.
+- From [hardware-discovery](https://github.com/DokaDev/hardware-discovery): one message to all other CPUs starts exactly those that are there, no table is needed. The last one has reported 10.3 to 11.4 ms later. Counts have to be cleared before that message.
+- From [context-switching](https://github.com/DokaDev/context-switching): even on one CPU an addition in memory is wrong if a task is cut off in the middle of it, at 3 of 9 places. Four tasks that wait in a loop for one lock: cut off at once, only the first one ever had it.
+- From [page-allocators](https://github.com/DokaDev/page-allocators): the buddy system hands out 1 to 512 pages in about 50 ns, on one CPU. It has no lock.
+- From [uefi-elf-loader](https://github.com/DokaDev/uefi-elf-loader/blob/main/docs/boot-info.md): only one CPU runs when the kernel starts. The memory below 1 MiB, where the others have to begin, is in the memory map.
 
 What is to be tried and how: [plan.md](docs/plan.md).
 

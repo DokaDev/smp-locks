@@ -8,8 +8,8 @@ use core::sync::atomic::{
     Ordering::{Acquire, Relaxed, Release},
 };
 
-use two_at_once::Lock;
-use two_at_once::memory::Real;
+use smp_locks::Lock;
+use smp_locks::memory::Real;
 
 use super::{Apart, LIMIT_US, Tries, first, for_every_lock};
 use crate::cpu::{self, MOST};

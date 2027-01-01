@@ -6,14 +6,14 @@ version = 4
 name = "kernel"
 version = "0.1.0"
 dependencies = [
- "two-at-once",
- "which-page-next",
+ "page-allocators",
+ "smp-locks",
 ]
 
 [[package]]
-name = "two-at-once"
+name = "page-allocators"
 version = "0.1.0"
 
 [[package]]
-name = "which-page-next"
+name = "smp-locks"
 version = "0.1.0"

@@ -3,13 +3,13 @@
 
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 
-use two_at_once::counter::Counter;
-use two_at_once::free_list::FreeList;
-use two_at_once::many_ring::ManyRing;
-use two_at_once::memory::{Memory, Plain, Word};
-use two_at_once::numbered::Numbered;
-use two_at_once::replaced::{Inside, Marks};
-use two_at_once::ring::Ring;
+use smp_locks::counter::Counter;
+use smp_locks::free_list::FreeList;
+use smp_locks::many_ring::ManyRing;
+use smp_locks::memory::{Memory, Plain, Word};
+use smp_locks::numbered::Numbered;
+use smp_locks::replaced::{Inside, Marks};
+use smp_locks::ring::Ring;
 
 use crate::flows::{Alone, Case, Explored, Shared, say};
 

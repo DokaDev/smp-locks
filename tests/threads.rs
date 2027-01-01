@@ -6,13 +6,13 @@ use std::array;
 use std::sync::Barrier;
 use std::thread;
 
-use two_at_once::Lock;
-use two_at_once::clh::Clh;
-use two_at_once::exchange::Exchange;
-use two_at_once::mcs::Mcs;
-use two_at_once::memory::{Memory, Plain, Real};
-use two_at_once::read_first::ReadFirst;
-use two_at_once::ticket::Ticket;
+use smp_locks::Lock;
+use smp_locks::clh::Clh;
+use smp_locks::exchange::Exchange;
+use smp_locks::mcs::Mcs;
+use smp_locks::memory::{Memory, Plain, Real};
+use smp_locks::read_first::ReadFirst;
+use smp_locks::ticket::Ticket;
 
 /// The real memory, but who waits gives up the CPU: there can be more threads than CPUs, and the one
 /// that is next may not be running.

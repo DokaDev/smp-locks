@@ -5,12 +5,12 @@
 
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use two_at_once::exchange::Exchange;
-use two_at_once::mcs::Mcs;
-use two_at_once::memory::Real;
-use two_at_once::read_first::ReadFirst;
-use two_at_once::ticket::Ticket;
-use two_at_once::{Lock, TryLock};
+use smp_locks::exchange::Exchange;
+use smp_locks::mcs::Mcs;
+use smp_locks::memory::Real;
+use smp_locks::read_first::ReadFirst;
+use smp_locks::ticket::Ticket;
+use smp_locks::{Lock, TryLock};
 
 use super::contended::{WAITS, forget_waits, of_hundred};
 use super::{FOR_US, LIMIT_US, Ns, Rate, Rows, numbers};

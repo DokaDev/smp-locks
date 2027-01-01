@@ -8,15 +8,15 @@ use core::sync::atomic::{
     Ordering::{self, Acquire, Relaxed},
 };
 
-use two_at_once::Lock;
-use two_at_once::counter::Counter;
-use two_at_once::many_ring::ManyRing;
-use two_at_once::mcs::Mcs;
-use two_at_once::memory::{Memory, Plain, Real};
-use two_at_once::numbered::Numbered;
-use two_at_once::read_first::ReadFirst;
-use two_at_once::replaced::{Inside, Marks};
-use two_at_once::ring::Ring;
+use smp_locks::Lock;
+use smp_locks::counter::Counter;
+use smp_locks::many_ring::ManyRing;
+use smp_locks::mcs::Mcs;
+use smp_locks::memory::{Memory, Plain, Real};
+use smp_locks::numbered::Numbered;
+use smp_locks::read_first::ReadFirst;
+use smp_locks::replaced::{Inside, Marks};
+use smp_locks::ring::Ring;
 
 use super::{FOR_US, Rows, numbers, rate};
 use crate::cpu::{self, MOST};

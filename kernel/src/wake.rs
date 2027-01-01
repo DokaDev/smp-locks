@@ -10,7 +10,7 @@ use core::sync::atomic::{
     Ordering::{AcqRel, Acquire, Relaxed},
 };
 
-use which_page_next::memory_map::MemoryMap;
+use page_allocators::memory_map::MemoryMap;
 
 use crate::cpu::{self, CPUS, MOST, Wait};
 use crate::memory::{self, LARGE, PAGE, PRESENT, WRITABLE};

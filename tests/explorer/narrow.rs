@@ -4,7 +4,7 @@
 
 use std::sync::atomic::Ordering;
 
-use two_at_once::memory::{Memory, Word};
+use smp_locks::memory::{Memory, Word};
 
 use crate::flows::{Alone, Explored, Shared};
 

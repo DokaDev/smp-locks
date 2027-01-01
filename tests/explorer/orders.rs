@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Several locks at once, with and without the check of their order.
 
-use two_at_once::Lock;
-use two_at_once::order::Order;
-use two_at_once::ticket::Ticket;
+use smp_locks::Lock;
+use smp_locks::order::Order;
+use smp_locks::ticket::Ticket;
 
 use crate::flows::{Case, Explored, interrupts, say};
 

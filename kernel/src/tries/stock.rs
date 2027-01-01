@@ -8,13 +8,13 @@ use core::sync::atomic::{
     Ordering::{AcqRel, Relaxed},
 };
 
-use two_at_once::Lock;
-use two_at_once::exchange::Exchange;
-use two_at_once::memory::Real;
-use two_at_once::stock::{Common, Stock};
-use which_page_next::buddy::Buddy;
-use which_page_next::memory_map::MemoryMap;
-use which_page_next::{PageAllocator, PageRange};
+use page_allocators::buddy::Buddy;
+use page_allocators::memory_map::MemoryMap;
+use page_allocators::{PageAllocator, PageRange};
+use smp_locks::Lock;
+use smp_locks::exchange::Exchange;
+use smp_locks::memory::Real;
+use smp_locks::stock::{Common, Stock};
 
 use super::pages::{Access, Locked, POOL, Shared, map_of_pool, with};
 use super::{Apart, LIMIT_US, Tries, counts, first};

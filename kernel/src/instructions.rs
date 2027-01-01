@@ -4,8 +4,8 @@
 
 use core::sync::atomic::Ordering::{self, AcqRel, Acquire, Relaxed, Release, SeqCst};
 
-use two_at_once::counter::Counter;
-use two_at_once::memory::{Memory, Plain, Real, Word};
+use smp_locks::counter::Counter;
+use smp_locks::memory::{Memory, Plain, Real, Word};
 
 type RealWord = <Real as Memory>::Word;
 type RealPlain = <Real as Memory>::Plain;

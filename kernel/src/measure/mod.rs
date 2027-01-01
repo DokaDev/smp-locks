@@ -18,7 +18,7 @@ use core::fmt;
 use core::ops::Range;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
-use which_page_next::memory_map::MemoryMap;
+use page_allocators::memory_map::MemoryMap;
 
 use crate::cpu::{self, MOST};
 use crate::run::{self, Meeting};

@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Build the kernel, start it in QEMU with the loader of first-light, print the serial output:
+# Build the kernel, start it in QEMU with the loader of uefi-elf-loader, print the serial output:
 #   tools/boot.sh [kvm|tcg] [CPUs] [run]
 # A run is a feature of kernel/Cargo.toml. Without one the kernel makes all tries of docs/plan.md.
 #     wake            only wakes the CPUs, and each says what it is
@@ -26,9 +26,9 @@ case $accel in
 esac
 limit=${BOOT_LIMIT:-$limit}
 root=$(cd "$(dirname "$0")/.." && pwd)
-loader=$root/first-light
+loader=$root/uefi-elf-loader
 if [ ! -e "$loader/dev" ]; then
-    echo "boot.sh: first-light/ is empty, fetch it with: git submodule update --init" >&2
+    echo "boot.sh: uefi-elf-loader/ is empty, fetch it with: git submodule update --init" >&2
     exit 2
 fi
 log=$root/build/kernel/boot.log
@@ -44,7 +44,7 @@ if [ "${BUILD:-yes}" != no ]; then
 fi
 [ "${BUILD:-yes}" != only ] || exit 0
 
-# The same virtual machine as in tests/machine.py of first-light, with more CPUs. The limit of the container is
+# The same virtual machine as in tests/machine.py of uefi-elf-loader, with more CPUs. The limit of the container is
 # a share of time for all its CPUs together: with no more than the machine has, QEMU itself would use some of it
 # up, and then all of them stop at once.
 status=0

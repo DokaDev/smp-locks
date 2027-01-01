@@ -1,6 +1,6 @@
-[submodule "first-light"]
-	path = first-light
-	url = https://github.com/DokaDev/first-light.git
-[submodule "which-page-next"]
-	path = which-page-next
-	url = https://github.com/DokaDev/which-page-next.git
+[submodule "uefi-elf-loader"]
+	path = uefi-elf-loader
+	url = https://github.com/DokaDev/uefi-elf-loader.git
+[submodule "page-allocators"]
+	path = page-allocators
+	url = https://github.com/DokaDev/page-allocators.git

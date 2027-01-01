@@ -207,7 +207,7 @@ For the ring from one to one it makes no difference where the two numbers lie. A
 
 ## Page allocator
 
-The buddy system of [which-page-next](https://github.com/DokaDev/which-page-next). Each CPU takes one page and gives it back, or takes 24 and then gives all back. A stock with one stack has room for 16 pages and moves up to 16 at once. The one with two has room for 32 and also moves 16, which behaves like two stacks of 16 that are exchanged. Behind both is the exchange lock. One page taken and given back:
+The buddy system of [page-allocators](https://github.com/DokaDev/page-allocators). Each CPU takes one page and gives it back, or takes 24 and then gives all back. A stock with one stack has room for 16 pages and moves up to 16 at once. The one with two has room for 32 and also moves 16, which behaves like two stacks of 16 that are exchanged. Behind both is the exchange lock. One page taken and given back:
 
 | How | Pages | 1 CPU | 2 | 4 | 8 |
 |---|---|---|---|---|---|

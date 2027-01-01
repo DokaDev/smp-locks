@@ -4,8 +4,8 @@
 
 - **Library**: the locks and the shared structures. It touches memory only through a small set of operations that it is given: read, write, exchange, compare and exchange, add, each with the order it asks for. It allocates nothing.
 - **Explorer**: an ordinary program that runs the same library with a memory of its own. It decides before every step which CPU goes on, and tries all decisions one after the other.
-- **Kernel**: the loader and the machine of [first-light](https://github.com/DokaDev/first-light) as a submodule. It wakes the other CPUs, gives each one its own data, stack and timer, and runs the library with the real memory.
-- The buddy system of [which-page-next](https://github.com/DokaDev/which-page-next), as a submodule, is the thing that all CPUs want.
+- **Kernel**: the loader and the machine of [uefi-elf-loader](https://github.com/DokaDev/uefi-elf-loader) as a submodule. It wakes the other CPUs, gives each one its own data, stack and timer, and runs the library with the real memory.
+- The buddy system of [page-allocators](https://github.com/DokaDev/page-allocators), as a submodule, is the thing that all CPUs want.
 
 ## What goes wrong without an agreement
 
